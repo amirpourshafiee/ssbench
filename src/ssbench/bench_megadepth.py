@@ -2,6 +2,9 @@
 
 Run:  python -m ssbench.bench_megadepth --root /path/to/megadepth1500 --n-pairs 150 --out results_md1500.json
 Expects the glue-factory layout: <root>/pairs_calibrated.txt and <root>/images/<names used in the pair file>.
+
+Long runs are resumable: features are cached per image on disk (--cache-dir), finished configs are skipped and a
+partly finished config continues from its last checkpoint (--resume).
 """
 
 from __future__ import annotations
@@ -14,59 +17,157 @@ from pathlib import Path
 import numpy as np
 
 from .data import find_pairs_file, load_pairs, scale_intrinsics, subsample
-from .features import get_extractor, load_image
-from .geometry import ESTIMATORS, pair_pose_error
+from .features import Features, get_extractor, load_image
+from .geometry import pair_pose_error
 from .matching import LightGlueMatcher, match_ratio_mnn
 from .metrics import bootstrap_auc, pose_auc
 
 LIGHTGLUE_EXTRACTORS = ("rootsift", "disk", "aliked")
 RATIOS = (0.8, 0.9)
-THRESHOLDS_PX = (0.5, 1.0, 2.0, 3.0)
+MAGSAC_THRESHOLDS_PX = (0.5, 1.0, 2.0, 3.0)
+RANSAC_THRESHOLDS_PX = (0.5, 1.0, 2.0, 3.0)
 
 
-def run(root, extractors, n_pairs, max_side, max_kpts, seed, out_path):
+# ----------------------------------------------------------------------------- feature cache
+
+
+def _cache_path(cache_dir: Path, name: str) -> Path:
+    return cache_dir / (name.replace("/", "__") + ".npz")
+
+
+def save_features(path: Path, f: Features, scale_xy) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp.npz")
+    np.savez(tmp, keypoints=f.keypoints, descriptors=f.descriptors, scores=f.scores, image_size=np.array(f.image_size),
+             scale_xy=np.array(scale_xy), scales=f.scales if f.scales is not None else np.zeros(0, np.float32),
+             oris=f.oris if f.oris is not None else np.zeros(0, np.float32), has_sift=np.array(f.scales is not None))
+    tmp.replace(path)  # atomic, so a killed run never leaves a half-written cache file
+
+
+def load_features(path: Path):
+    z = np.load(path, allow_pickle=False)
+    has = bool(z["has_sift"])
+    f = Features(z["keypoints"], z["descriptors"], z["scores"], tuple(int(v) for v in z["image_size"]),
+                 z["scales"] if has else None, z["oris"] if has else None)
+    return f, tuple(float(v) for v in z["scale_xy"])
+
+
+def extract_all(ext_name, names, img_dir, max_side, max_kpts, cache_dir, results):
+    """Features and resize scales for every image. Uses the disk cache; loads the model only on the first miss."""
+    ext, feats, scales, times = None, {}, {}, []
+    for i, n in enumerate(names):
+        path = _cache_path(cache_dir, n) if cache_dir else None
+        if path is not None and path.exists():
+            feats[n], scales[n] = load_features(path)
+        else:
+            if ext is None:
+                ext = get_extractor(ext_name, max_kpts)
+            rgb, scale = load_image(Path(img_dir) / n, max_side)
+            t = time.perf_counter()
+            feats[n], scales[n] = ext.extract(rgb), scale
+            times.append(time.perf_counter() - t)
+            if path is not None:
+                save_features(path, feats[n], scale)
+        if i % 50 == 0:
+            print(f"  [{ext_name}] features {i + 1}/{len(names)}", flush=True)
+    if times:
+        results["extract_time_s"][ext_name] = float(np.mean(times))
+    return feats, scales
+
+
+# ----------------------------------------------------------------------------- configs
+
+
+def default_configs(extractors):
+    cfgs = []
+    for e in extractors:
+        cfgs += [f"{e}+ratio{r}" for r in RATIOS]
+        if e in LIGHTGLUE_EXTRACTORS:
+            cfgs.append(f"{e}+lightglue")
+    return cfgs
+
+
+def make_matcher(cfg: str, lg_cache: dict):
+    ext, m = cfg.split("+")
+    if m.startswith("ratio"):
+        r = float(m[len("ratio"):])
+        return lambda a, b: match_ratio_mnn(a.descriptors, b.descriptors, ratio=r)
+    if m == "lightglue":
+        key = {"rootsift": "sift"}.get(ext, ext)
+        if key not in lg_cache:
+            lg_cache[key] = LightGlueMatcher(key)
+        return lg_cache[key].match
+    raise ValueError(cfg)
+
+
+def _plan(cfg, magsac_thresholds, ransac_thresholds, ransac_for):
+    items = [("magsac", t) for t in magsac_thresholds]
+    if ransac_for is None or cfg in ransac_for:
+        items += [("ransac", t) for t in ransac_thresholds]
+    return items
+
+
+def evaluate_config(cfg, fn, pairs, feats, scales, plan, results, out_path, checkpoint_every, resume):
+    keys = [f"{est}@{thr}" for est, thr in plan]
+    part = results.setdefault("partial", {}).get(cfg) if resume else None
+    if part is None or list(part["errors"]) != keys:
+        part = {"done": 0, "errors": {k: [] for k in keys}, "n_matches": []}
+    t0 = time.perf_counter()
+    for i in range(part["done"], len(pairs)):
+        p = pairs[i]
+        f0, f1 = feats[p.name0], feats[p.name1]
+        m = fn(f0, f1)
+        part["n_matches"].append(len(m))
+        K0, K1 = scale_intrinsics(p.K0, scales[p.name0]), scale_intrinsics(p.K1, scales[p.name1])
+        k0, k1 = f0.keypoints[m[:, 0]], f1.keypoints[m[:, 1]]
+        for (est, thr), key in zip(plan, keys):
+            part["errors"][key].append(pair_pose_error(p.T_0to1, k0, k1, K0, K1, thr, est))
+        part["done"] = i + 1
+        if checkpoint_every and part["done"] % checkpoint_every == 0 and part["done"] < len(pairs):
+            results["partial"][cfg] = part
+            _dump(results, out_path)
+            print(f"  [{cfg}] {part['done']}/{len(pairs)} pairs, {time.perf_counter() - t0:.0f}s this session", flush=True)
+    results["configs"][cfg] = {"errors": part["errors"], "mean_matches": float(np.mean(part["n_matches"]))}
+    results.get("partial", {}).pop(cfg, None)
+    _dump(results, out_path)
+    print(f"  [{cfg}] done in {time.perf_counter() - t0:.0f}s", flush=True)
+
+
+def _dump(results, out_path):
+    tmp = Path(str(out_path) + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump(results, f)
+    tmp.replace(out_path)
+
+
+def run(root, extractors, n_pairs, max_side, max_kpts, seed, out_path, configs=None, cache_dir=None,
+        magsac_thresholds=MAGSAC_THRESHOLDS_PX, ransac_thresholds=RANSAC_THRESHOLDS_PX, ransac_for=None,
+        checkpoint_every=100, resume=False):
     root = Path(root)
     pairs = subsample(load_pairs(find_pairs_file(root)), n_pairs, seed)
-    img_dir = root / "images"
-    print(f"{len(pairs)} pairs, long side {max_side}, up to {max_kpts} keypoints", flush=True)
     names = sorted({p.name0 for p in pairs} | {p.name1 for p in pairs})
-    images = {}
-    for n in names:
-        rgb, scale = load_image(img_dir / n, max_side)
-        images[n] = (rgb, scale)
-    results = {"meta": {"n_pairs": len(pairs), "max_side": max_side, "max_kpts": max_kpts, "seed": seed, "n_images": len(names)},
-               "configs": {}, "extract_time_s": {}}
-    for ext_name in extractors:
-        ext = get_extractor(ext_name, max_kpts)
-        feats, times = {}, []
-        for i, n in enumerate(names):
-            t = time.perf_counter()
-            feats[n] = ext.extract(images[n][0])
-            times.append(time.perf_counter() - t)
-            if i % 25 == 0:
-                print(f"  [{ext_name}] extracted {i + 1}/{len(names)}", flush=True)
-        results["extract_time_s"][ext_name] = float(np.mean(times))
-        matchers = {f"ratio{r}": (lambda a, b, r=r: match_ratio_mnn(a.descriptors, b.descriptors, ratio=r)) for r in RATIOS}
-        if ext_name in LIGHTGLUE_EXTRACTORS:
-            matchers["lightglue"] = LightGlueMatcher({"rootsift": "sift"}.get(ext_name, ext_name)).match
-        for m_name, fn in matchers.items():
-            cfg = f"{ext_name}+{m_name}"
-            errs = {f"{est}@{thr}": [] for est in ESTIMATORS for thr in THRESHOLDS_PX}
-            n_matches, t0 = [], time.perf_counter()
-            for p in pairs:
-                f0, f1 = feats[p.name0], feats[p.name1]
-                m = fn(f0, f1)
-                n_matches.append(len(m))
-                K0 = scale_intrinsics(p.K0, images[p.name0][1])
-                K1 = scale_intrinsics(p.K1, images[p.name1][1])
-                k0, k1 = f0.keypoints[m[:, 0]], f1.keypoints[m[:, 1]]
-                for est in ESTIMATORS:
-                    for thr in THRESHOLDS_PX:
-                        errs[f"{est}@{thr}"].append(pair_pose_error(p.T_0to1, k0, k1, K0, K1, thr, est))
-            results["configs"][cfg] = {"errors": errs, "mean_matches": float(np.mean(n_matches))}
-            print(f"  [{cfg}] done in {time.perf_counter() - t0:.0f}s", flush=True)
-            with open(out_path, "w") as f:
-                json.dump(results, f)
+    configs = list(configs) if configs else default_configs(extractors)
+    meta = {"n_pairs": len(pairs), "max_side": max_side, "max_kpts": max_kpts, "seed": seed, "n_images": len(names),
+            "magsac_thresholds": list(magsac_thresholds), "ransac_thresholds": list(ransac_thresholds)}
+    results = {"meta": meta, "configs": {}, "extract_time_s": {}, "partial": {}}
+    if resume and Path(out_path).exists():
+        prev = json.load(open(out_path))
+        if {k: prev["meta"].get(k) for k in meta} != meta:
+            raise ValueError("cannot resume: the existing results were made with different settings")
+        results = prev
+        results.setdefault("partial", {})
+    print(f"{len(pairs)} pairs, {len(names)} images, long side {max_side}, up to {max_kpts} keypoints, {len(configs)} configs", flush=True)
+    lg_cache = {}
+    for ext_name in dict.fromkeys(c.split("+")[0] for c in configs):
+        todo = [c for c in configs if c.startswith(ext_name + "+") and c not in results["configs"]]
+        if not todo:
+            continue
+        feats, scales = extract_all(ext_name, names, root / "images", max_side, max_kpts,
+                                    Path(cache_dir) / f"{ext_name}_{max_side}_{max_kpts}" if cache_dir else None, results)
+        for cfg in todo:
+            plan = _plan(cfg, magsac_thresholds, ransac_thresholds, ransac_for)
+            evaluate_config(cfg, make_matcher(cfg, lg_cache), pairs, feats, scales, plan, results, out_path, checkpoint_every, resume)
+        del feats
     return results
 
 
@@ -81,6 +182,8 @@ def summarize(results, estimator="magsac") -> str:
             auc = pose_auc(errs)
             if best is None or np.mean(auc) > np.mean(best[1]):
                 best = (key, auc, errs)
+        if best is None:
+            continue
         ci = bootstrap_auc(best[2], n_boot=500)
         rows.append((np.mean(best[1]), cfg, best[0], best[1], ci, r["mean_matches"]))
     lines = [f"MegaDepth-1500 subset: {results['meta']['n_pairs']} pairs, long side {results['meta']['max_side']}, "
@@ -94,12 +197,19 @@ def summarize(results, estimator="magsac") -> str:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="/home/claude/data/mdl1500/megadepth1500")
+    ap.add_argument("--root", default="/home/claude/data/mdl1500/extract/megadepth1500")
     ap.add_argument("--extractors", nargs="+", default=["sift", "rootsift", "disk", "aliked"])
-    ap.add_argument("--n-pairs", type=int, default=150)
+    ap.add_argument("--configs", nargs="+", default=None, help="e.g. sift+ratio0.8 rootsift+lightglue (overrides --extractors)")
+    ap.add_argument("--n-pairs", type=int, default=150, help="0 means all pairs")
     ap.add_argument("--max-side", type=int, default=1024)
     ap.add_argument("--max-kpts", type=int, default=2048)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--cache-dir", default=None)
+    ap.add_argument("--magsac-thresholds", type=float, nargs="+", default=list(MAGSAC_THRESHOLDS_PX))
+    ap.add_argument("--ransac-thresholds", type=float, nargs="+", default=list(RANSAC_THRESHOLDS_PX))
+    ap.add_argument("--ransac-for", nargs="+", default=None, help="configs that also get plain RANSAC (default: all)")
+    ap.add_argument("--checkpoint-every", type=int, default=100)
+    ap.add_argument("--resume", action="store_true")
     ap.add_argument("--out", default="results_md1500.json")
     ap.add_argument("--report", default=None)
     args = ap.parse_args()
@@ -109,7 +219,8 @@ def main():
         print()
         print(summarize(res, "ransac"))
         return
-    res = run(args.root, args.extractors, args.n_pairs, args.max_side, args.max_kpts, args.seed, args.out)
+    res = run(args.root, args.extractors, args.n_pairs or None, args.max_side, args.max_kpts, args.seed, args.out, args.configs,
+              args.cache_dir, args.magsac_thresholds, args.ransac_thresholds, args.ransac_for, args.checkpoint_every, args.resume)
     print(summarize(res, "magsac"))
 
 
