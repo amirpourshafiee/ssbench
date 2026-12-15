@@ -14,7 +14,56 @@ All learned models are pretrained weights from kornia.
 
 ## Results
 
-### MegaDepth-1500, real wide-baseline pairs (150 of the 1500 pairs, long side 1024 px, 2048 keypoints, MAGSAC++)
+### MegaDepth-1500, full run (all 1500 pairs, long side 1600 px, 2048 keypoints, MAGSAC++)
+
+Pose error AUC (Area Under the Curve) at 5, 10 and 20 degrees, in percent, SuperGlue/LoFTR protocol. The inlier threshold is
+chosen **out of sample**: pairs are split into two interleaved halves, the threshold is tuned on one half and scored on the
+other, and the two halves are put back together. Swept: MAGSAC++ {0.25, 0.5, 1, 2} px. Interval is a 95% bootstrap over pairs.
+Raw errors: `results/md1500_full_1600.json`, tables: `results/md1500_full_1600_report.md`.
+
+| config | AUC@5 [95% CI] | AUC@10 | AUC@20 | threshold chosen (px) | pairs with no pose | matches per pair |
+|---|---|---|---|---|---|---|
+| ALIKED + LightGlue | 63.5 [61.6-65.2] | 76.4 | 85.5 | 0.5 / 0.25 | 1.5% | 715 |
+| DISK + LightGlue | 58.3 [56.5-60.1] | 72.0 | 82.1 | 0.5 / 0.5 | 1.1% | 762 |
+| RootSIFT + LightGlue | 55.9 [54.1-57.6] | 70.3 | 81.0 | 0.25 / 0.25 | 1.5% | 335 |
+| ALIKED + ratio 0.9 | 54.6 [52.8-56.3] | 68.7 | 79.2 | 0.25 / 0.25 | 0.7% | 544 |
+| DISK + ratio 0.8 | 47.4 [45.4-49.3] | 59.2 | 67.9 | 0.25 / 0.25 | 17.2% | 347 |
+| RootSIFT + ratio 0.8 | 40.8 [39.0-42.6] | 55.4 | 68.0 | 0.25 / 0.25 | 0.8% | 178 |
+| SIFT + ratio 0.8 | 36.5 [34.6-38.4] | 50.7 | 62.8 | 0.25 / 0.25 | 1.0% | 183 |
+
+Paired bootstrap of AUC@5 differences (same 1500 pairs, 2000 resamples). Every difference below is statistically separable:
+
+| comparison | difference | 95% interval |
+|---|---|---|
+| ALIKED+LightGlue vs plain SIFT+ratio | +27.0 | +24.9 to +29.1 |
+| RootSIFT: LightGlue vs ratio test | +15.0 | +13.2 to +16.8 |
+| ALIKED: LightGlue (0.9 ratio -> LightGlue) | +8.9 | +7.5 to +10.3 |
+| ratio test: ALIKED vs RootSIFT | +13.8 | +11.7 to +15.9 |
+| ratio test: DISK vs RootSIFT | +6.5 | +4.5 to +8.7 |
+| with LightGlue: ALIKED vs RootSIFT | +7.6 | +5.9 to +9.3 |
+| with LightGlue: DISK vs RootSIFT | +2.4 | +0.7 to +4.1 |
+| with LightGlue: ALIKED vs DISK | +5.2 | +3.9 to +6.4 |
+| ratio test: RootSIFT vs SIFT | +4.3 | +2.7 to +5.9 |
+
+Checks that were run on this result:
+
+- AUC code cross-checked against an independent exact step-function integral (`analysis.step_auc`): within 0.1 point on every row.
+- Out-of-sample thresholds gave the same AUC@5 as picking the best threshold on all pairs (oracle) within 0.3 points, so threshold tuning did not inflate these rows.
+- The best MAGSAC++ threshold sat at the 0.25 px edge of the sweep for most rows, so I extended it to 0.1 and 0.15 px on a random 500 pairs
+  (`results/md1500_lowthr_report.md`): both are worse (for example ALIKED+LightGlue 61.5 and 62.2 vs 63.9 at 0.25 px). 0.25 px is an interior optimum.
+- Scene split: scene 0015 (600 pairs) and scene 0022 (900 pairs) behave differently. ALIKED+LightGlue 74.7 vs 56.0, RootSIFT+LightGlue 58.3 vs 54.3.
+  The learned features gain much more on 0015, so the ranking among LightGlue stacks depends on the scenes, and MegaDepth-1500 has only two.
+- The earlier 150-pair, 1024 px run (below) was too optimistic for the learned stacks and too noisy to separate them. On the same 150 pairs at 1600 px
+  ALIKED+LightGlue scores 66.2, against 63.5 on all 1500 (`results/md1500_subset_vs_full.md`).
+
+OpenCV RANSAC vs MAGSAC++ on the full run (AUC@5, out-of-sample threshold): ALIKED+LightGlue 52.1 vs 63.5, RootSIFT+LightGlue 47.3 vs 55.9,
+DISK+LightGlue 45.3 vs 58.3, RootSIFT+ratio 35.4 vs 40.8, SIFT+ratio 32.0 vs 36.5. MAGSAC++ is ahead on every row, by 9 to 13 points for the LightGlue stacks.
+The cause was not investigated.
+
+Not like-for-like with published leaderboard numbers (for example SuperPoint+SuperGlue at about 57.6 AUC@5 with LO-RANSAC): this uses
+different keypoints, a different robust estimator, tuned thresholds and 2048 keypoints. Do not read it as "beats SuperGlue".
+
+### Earlier subset run (150 of the 1500 pairs, long side 1024 px, 2048 keypoints, MAGSAC++), superseded by the full run above
 
 Pose error AUC (Area Under the Curve) at 5, 10 and 20 degrees, in percent. Each row uses its best inlier threshold
 from {0.5, 1, 2, 3} px, picked on the same test pairs for every row alike. Interval is a 95% bootstrap over pairs.
@@ -73,14 +122,17 @@ Detector repeatability at 3 px: learned detectors win on viewpoint (78-80% vs 51
 
 ## Reading the results
 
-- On real pairs the matcher is the biggest lever, then the learned keypoints, and with LightGlue on top the keypoint choice is not statistically separable on 150 pairs.
-- On rotation the learned upright models fail (DISK 7-30%), SIFT is exact. Scale of 2-4x also favours SIFT.
-- RootSIFT over SIFT and the choice of detector under LightGlue are within noise here. Do not claim them as wins.
+- On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
+- The whole learned stack (ALIKED + LightGlue + MAGSAC++) beats plain SIFT + ratio test by 27 points of AUC@5 on real wide-baseline pairs.
+- RootSIFT over SIFT is a small but real gain here (+4 points). The 150-pair run could not see it.
+- On rotation the learned upright models fail (DISK 7-30%), SIFT is exact. Scale of 2-4x also favours SIFT. A learned replacement for SIFT that keeps its invariances is still not what these off-the-shelf models are.
+- DISK + ratio test has 17% of pairs with no pose. I used the same mutual nearest neighbour plus ratio 0.8 for every extractor, which may not be the matching rule DISK was designed for, so that row is probably a handicapped DISK, not a verdict on DISK descriptors. DISK+LightGlue does not have this problem.
 
 ## Limits (read before quoting any number)
 
-- 150 of 1500 MegaDepth pairs, 1024 px and 2048 keypoints on CPU. Published numbers use all pairs, usually 1600 px, and different estimators, so they are not comparable.
-- Inlier threshold and ratio were tuned on the test pairs for every method alike. Several best thresholds sit at the 0.5 px edge of the sweep, so the true optimum may be lower.
+- MegaDepth-1500 has two scenes. Differences between methods are separable on these pairs, but they do not prove the same ranking on other scenes (the scene split above already shows a spread).
+- Ratio thresholds (0.8 for SIFT-family and DISK, 0.9 for ALIKED) were chosen on the earlier 150-pair run, which overlaps the full test set. The MAGSAC++ and RANSAC thresholds are chosen out of sample.
+- 2048 keypoints per image, no pruning in LightGlue, pretrained kornia weights. Nothing was trained here.
 - Synthetic pairs: 30 per category, wide intervals, single-photo pairs.
 - LightGlue runs with pruning off. Pretrained weights come from kornia and were trained on other data than SIFT-era baselines saw.
 
@@ -88,7 +140,14 @@ Detector repeatability at 3 px: learned detectors win on viewpoint (78-80% vs 51
 
 ```
 pip install opencv-python-headless torch kornia scikit-image pytest
-PYTHONPATH=src python -m pytest -q                         # 54 tests, 7 of them load pretrained models
+PYTHONPATH=src python -m pytest -q                         # 65 tests, 7 of them load pretrained models
 PYTHONPATH=src python -m ssbench.bench_synth --extractors sift rootsift disk aliked --per-source 6 --out results/synth_main.json
-PYTHONPATH=src python -m ssbench.bench_megadepth --root <megadepth1500 dir> --n-pairs 150 --out results/md1500.json
+PYTHONPATH=src python -m ssbench.bench_megadepth --root <megadepth1500 dir> --n-pairs 150 --out results/md1500.json   # earlier subset run
+# Full run (about 6 hours on 2 CPU cores, 7 GB RAM; resumable, features cached on disk). Per extractor first fill the cache in its own process:
+PYTHONPATH=src python -m ssbench.bench_megadepth --root <dir> --n-pairs 0 --max-side 1600 --max-kpts 2048 --cache-dir <cache> --extractors aliked --extract-only
+PYTHONPATH=src python -m ssbench.bench_megadepth --root <dir> --n-pairs 0 --max-side 1600 --max-kpts 2048 --cache-dir <cache> --out results/md1500_full_1600.json --resume \
+    --configs sift+ratio0.8 rootsift+ratio0.8 rootsift+lightglue aliked+ratio0.9 aliked+lightglue disk+ratio0.8 disk+lightglue \
+    --magsac-thresholds 0.25 0.5 1.0 2.0 --ransac-thresholds 0.5 1.0 2.0
+PYTHONPATH=src python -m ssbench.analysis results/md1500_full_1600.json
 ```
+The 1600 x 1600 images need about 6 GB of transient memory in the ALIKED and DISK extractors, so run extraction alone, with nothing else heavy open.
