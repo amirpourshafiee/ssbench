@@ -17,10 +17,9 @@ import numpy as np
 
 from . import synth
 from .features import get_extractor
-from .matching import LightGlueMatcher, match_ratio_mnn
+from .matching import LightGlueMatcher, lightglue_family, match_ratio_mnn
 
 SOURCES = ("astronaut", "coffee", "chelsea", "rocket", "camera")
-LIGHTGLUE_EXTRACTORS = ("rootsift", "disk", "aliked")
 RATIOS = (0.8, 0.9)
 ESTIMATORS = ("ransac", "magsac")
 HOMOGRAPHY_THRESH_PX = 3.0
@@ -95,9 +94,9 @@ def run(extractors, per_source, max_kpts, seed, out_path, upscale: float = 1.0):
             {"category": p["category"], "rep": synth.repeatability(to_original_coords(f0, upscale).keypoints, to_original_coords(f1, upscale).keypoints, p["H"], *p["img1"].shape[1::-1]),
              "n0": len(f0), "n1": len(f1)} for p, (f0, f1) in zip(pairs, feats)]
         matchers = {f"ratio{r}": (lambda a, b, r=r: match_ratio_mnn(a.descriptors, b.descriptors, ratio=r)) for r in RATIOS}
-        if ext_name in LIGHTGLUE_EXTRACTORS:
-            lg = LightGlueMatcher({"rootsift": "sift"}.get(ext_name, ext_name))
-            matchers["lightglue"] = lg.match
+        family = lightglue_family(ext_name)
+        if family is not None:
+            matchers["lightglue"] = LightGlueMatcher(family).match
         for m_name, fn in matchers.items():
             cfg = f"{ext_name}+{m_name}"
             recs = []

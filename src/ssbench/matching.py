@@ -24,6 +24,21 @@ def match_ratio_mnn(desc0: np.ndarray, desc1: np.ndarray, ratio: float = 0.8, mu
     return torch.stack([idx0, nn01[idx0]], dim=1).numpy().astype(np.int64)
 
 
+def lightglue_family(extractor_name: str):
+    """LightGlue weight family for an extractor name, or None if LightGlue has no weights for it.
+
+    Weights exist for SIFT-type, DISK and ALIKED descriptors. ALIKED variants (rotation-augmented, fine-tuned) reuse the
+    ALIKED family, which is only an approximation for a descriptor that has moved away from the one it was trained on.
+    """
+    if extractor_name in ("sift", "rootsift"):
+        return "sift" if extractor_name == "rootsift" else None  # LightGlue-SIFT expects RootSIFT descriptors
+    if extractor_name == "disk":
+        return "disk"
+    if extractor_name.startswith("aliked"):
+        return "aliked"
+    return None
+
+
 class LightGlueMatcher:
     """LightGlue from kornia. `features` selects the pretrained weights: sift, disk or aliked.
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -126,13 +127,18 @@ class DiskExtractor:
 
 
 class AlikedExtractor:
-    name = "aliked"
+    """ALIKED (kornia port). `model_name` picks the pretrained weights; `checkpoint` overrides them with fine-tuned ones."""
 
-    def __init__(self, max_kpts: int = 2048):
+    def __init__(self, max_kpts: int = 2048, model_name: str = "aliked-n16", checkpoint=None, name: str = "aliked"):
         from kornia.feature import ALIKED
 
+        self.name = name
         self.max_kpts = max_kpts
-        self.model = ALIKED.from_pretrained("aliked-n16").eval()
+        self.model = ALIKED.from_pretrained(model_name)
+        if checkpoint is not None:
+            state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            self.model.load_state_dict(state["model"] if "model" in state else state)
+        self.model.eval()
 
     @torch.inference_mode()
     def extract(self, rgb: np.ndarray) -> Features:
@@ -202,6 +208,11 @@ def get_extractor(name: str, max_kpts: int = 2048):
         return DiskExtractor(max_kpts)
     if name == "aliked":
         return AlikedExtractor(max_kpts)
+    if name == "aliked_rot":  # the ALIKED authors' rotation-augmented weights
+        return AlikedExtractor(max_kpts, model_name="aliked-n16rot", name=name)
+    if name.startswith("alikedft_"):  # our fine-tuned weights: $SSBENCH_CKPT_DIR/<tag>.pt, default ./checkpoints
+        tag = name[len("alikedft_"):]
+        return AlikedExtractor(max_kpts, checkpoint=Path(os.environ.get("SSBENCH_CKPT_DIR", "checkpoints")) / f"{tag}.pt", name=name)
     if name == "keynet":
         return KeyNetAffNetHardNetExtractor(max_kpts)
     if name == "dedode":

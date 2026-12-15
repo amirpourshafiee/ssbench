@@ -21,10 +21,9 @@ import numpy as np
 from .data import find_pairs_file, load_pairs, scale_intrinsics, subsample
 from .features import Features, get_extractor, load_image
 from .geometry import pair_pose_error
-from .matching import LightGlueMatcher, match_ratio_mnn
+from .matching import LightGlueMatcher, lightglue_family, match_ratio_mnn
 from .metrics import bootstrap_auc, pose_auc
 
-LIGHTGLUE_EXTRACTORS = ("rootsift", "disk", "aliked")
 RATIOS = (0.8, 0.9)
 MAGSAC_THRESHOLDS_PX = (0.5, 1.0, 2.0, 3.0)
 RANSAC_THRESHOLDS_PX = (0.5, 1.0, 2.0, 3.0)
@@ -112,7 +111,7 @@ def default_configs(extractors):
     cfgs = []
     for e in extractors:
         cfgs += [f"{e}+ratio{r}" for r in RATIOS]
-        if e in LIGHTGLUE_EXTRACTORS:
+        if lightglue_family(e) is not None:
             cfgs.append(f"{e}+lightglue")
     return cfgs
 
@@ -123,7 +122,9 @@ def make_matcher(cfg: str, lg_cache: dict):
         r = float(m[len("ratio"):])
         return lambda a, b: match_ratio_mnn(a.descriptors, b.descriptors, ratio=r)
     if m == "lightglue":
-        key = {"rootsift": "sift"}.get(ext, ext)
+        key = lightglue_family(ext)
+        if key is None:
+            raise ValueError(f"no LightGlue weights for {ext!r}")
         if key not in lg_cache:
             lg_cache[key] = LightGlueMatcher(key)
         return lg_cache[key].match

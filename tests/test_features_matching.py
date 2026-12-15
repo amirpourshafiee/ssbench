@@ -117,3 +117,36 @@ def test_configure_threads_reads_the_environment_and_leaves_torch_alone_when_uns
         assert features.configure_threads("2") == 2 and torch.get_num_threads() == 2  # explicit value wins over the environment
     finally:
         torch.set_num_threads(before)
+
+
+def test_lightglue_family_mapping():
+    from ssbench.matching import lightglue_family
+
+    assert lightglue_family("rootsift") == "sift" and lightglue_family("sift") is None  # LightGlue-SIFT wants RootSIFT
+    assert lightglue_family("disk") == "disk"
+    assert lightglue_family("aliked") == lightglue_family("aliked_rot") == lightglue_family("alikedft_v1") == "aliked"
+    assert lightglue_family("keynet") is None and lightglue_family("dedode") is None
+
+
+@pytest.mark.slow
+def test_aliked_rot_and_checkpoint_loading(tmp_path, monkeypatch):
+    import skimage.data as sd
+    import torch
+
+    from ssbench.features import get_extractor
+
+    img = np.ascontiguousarray(sd.astronaut()[:256, :256])
+    rot = get_extractor("aliked_rot", 200)
+    base = get_extractor("aliked", 200)
+    fr, fb = rot.extract(img), base.extract(img)
+    assert 20 < len(fr) <= 200 and fr.descriptors.shape[1] == 128
+    assert not np.allclose(fr.descriptors[:5], fb.descriptors[:5]) or len(fr) != len(fb)  # different weights
+
+    # a checkpoint holding the base model's weights reproduces the base extractor exactly
+    torch.save({"model": base.model.state_dict()}, tmp_path / "same.pt")
+    monkeypatch.setenv("SSBENCH_CKPT_DIR", str(tmp_path))
+    ft = get_extractor("alikedft_same", 200)
+    ff = ft.extract(img)
+    np.testing.assert_allclose(ff.keypoints, fb.keypoints, atol=1e-5)
+    np.testing.assert_allclose(ff.descriptors, fb.descriptors, atol=1e-5)
+    assert ft.name == "alikedft_same"
