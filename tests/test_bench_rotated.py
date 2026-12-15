@@ -13,6 +13,14 @@ def test_wrap_angle(a, expected):
     assert br.wrap_angle(a) == pytest.approx(expected)
 
 
+def test_select_modes_filters_by_what_the_extractor_supports():
+    assert br.select_modes("alikedft_x") == ("upright", "plain", "tta4")
+    assert br.select_modes("alikedft_x", ["tta4", "plain"]) == ("plain", "tta4")  # extractor order, not request order
+    assert br.select_modes("alikedft_x", ["tta4"]) == ("tta4",)
+    assert br.select_modes("sift", ["plain", "tta4"]) == ("plain",)  # rotation-invariant: tta4 does not apply
+    assert br.select_modes("sift", ["tta4"]) == ()
+
+
 def test_correct_variant_is_the_one_with_the_smallest_residual_rotation():
     assert br.correct_variant(10.0) == 0
     assert br.correct_variant(80.0) == 3  # 80 + 270 = 350 = -10
@@ -49,6 +57,17 @@ def test_evaluate_pair_yields_every_mode_and_tracks_the_pick(monkeypatch):
     assert "picked_correct" not in out["aliked+r+plain"]
     out2 = dict(br.evaluate_pair(ext, "aliked", f0, img, None, ratio, score, ("plain", "tta4")))
     assert set(out2) == {"aliked+r+plain", "aliked+r+tta4"} and "picked_correct" not in out2["aliked+r+tta4"]
+
+
+def test_sim_mode_searches_scale_and_reports_the_choice():
+    img, pts = _dots(240, 400)
+    ext = _FakeExtractor()
+    f0 = ext.extract(img)
+    ratio = {"ratio0.9": lambda a, b: np.stack([np.arange(min(len(a), len(b)))] * 2, axis=1)}
+    out = dict(br.evaluate_pair(ext, "aliked", f0, img, None, ratio, lambda a, b, m: {"err": 0.0}, ("sim",), img0=img))
+    assert set(out) == {"aliked+ratio0.9+sim"}
+    rec = out["aliked+ratio0.9+sim"]
+    assert len(rec["chosen"]) == 3 and rec["n_matches"] >= 1
 
 
 @pytest.mark.slow

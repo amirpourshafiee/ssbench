@@ -32,10 +32,11 @@ from .features import get_extractor, load_image
 from .geometry import pair_pose_error
 from .matching import LightGlueMatcher, lightglue_family, match_ratio_mnn
 from .metrics import bootstrap_auc, pose_auc
-from .rotation_tta import extract_variants, match_best_variant
+from .rotation_tta import extract_variants, match_best_variant, search_pair
 
 THRESHOLDS_PX = (0.5, 1.0, 2.0)
 INVARIANT = ("sift", "rootsift")
+SIM_SCALES = (1.0, 0.71, 0.5, 0.35, 0.25)  # shrink factors tried on either image; 2 to 4x zooms need 0.5 to 0.25
 
 
 def wrap_angle(a: float) -> float:
@@ -64,13 +65,31 @@ def modes_for(ext_name: str):
     return ("plain",) if ext_name in INVARIANT else ("upright", "plain", "tta4")
 
 
-def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None):
+def select_modes(ext_name: str, requested=None):
+    """The requested modes that the extractor supports, in the extractor's own order; all of them when nothing is requested.
+    A rotation-invariant extractor (SIFT) only ever runs "plain", so asking for "tta4" alone leaves it with nothing and it is skipped."""
+    allowed = modes_for(ext_name)
+    return allowed if not requested else tuple(m for m in allowed if m in requested)
+
+
+def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None, img0=None):
     """Yield (config, record) for every mode and matcher of one extractor on one pair. score_fn(f0, f1_orig, matches) -> dict.
 
     `modes` defaults to modes_for(ext_name). theta is the rotation applied to img1 (degrees); a pair that already carries its own
     relative rotation passes theta=None, which skips the check of whether the right rotation was picked."""
     cache = {}
     for mode in modes or modes_for(ext_name):
+        if mode == "sim":  # joint rotation and scale search, selected with cheap ratio-test match counts
+            a_vars = cache.setdefault("a_sim", extract_variants(ext, img0, 0.0, 1, SIM_SCALES))
+            b_vars = cache.setdefault("b_sim", extract_variants(ext, img1, theta or 0.0, 4, SIM_SCALES))
+            a, b, counts = cache.setdefault("sim_choice", search_pair(a_vars, b_vars, matchers["ratio0.9"]))
+            for mname, fn in matchers.items():
+                matches = fn(a.f_rot, b.f_rot)
+                rec = score_fn(a.f_orig, b.f_orig, matches)
+                rec["n_matches"] = int(len(matches))
+                rec["chosen"] = [a.scale, b.scale, b.angle]
+                yield f"{ext_name}+{mname}+sim", rec
+            continue
         if mode == "upright":
             variants = cache.setdefault("up", extract_variants(ext, img1, 0.0, 1))
         elif mode == "plain":
@@ -89,7 +108,7 @@ def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None
 # ----------------------------------------------------------------------------- MegaDepth
 
 
-def run_megadepth(root, extractors, n_pairs, max_side, max_kpts, seed, out_path):
+def run_megadepth(root, extractors, n_pairs, max_side, max_kpts, seed, out_path, modes=None):
     root = Path(root)
     pairs = subsample(load_pairs(find_pairs_file(root)), n_pairs, seed)
     exts = {e: get_extractor(e, max_kpts) for e in extractors}
@@ -114,7 +133,8 @@ def run_megadepth(root, extractors, n_pairs, max_side, max_kpts, seed, out_path)
                 k0, k1 = f0_.keypoints[m[:, 0]], f1o.keypoints[m[:, 1]]
                 return {"err": {str(t): pair_pose_error(p.T_0to1, k0, k1, K0, K1, t, "magsac") for t in THRESHOLDS_PX}}
 
-            for cfg, rec in evaluate_pair(exts[e], e, f0, img1, theta, matchers[e], score):
+            e_modes = select_modes(e, modes)
+            for cfg, rec in evaluate_pair(exts[e], e, f0, img1, theta, matchers[e], score, e_modes):
                 res["configs"].setdefault(cfg, []).append(rec)
         if i % 5 == 0 or i == len(pairs) - 1:
             print(f"  pair {i + 1}/{len(pairs)}  {time.perf_counter() - t0:.0f}s", flush=True)
@@ -150,7 +170,7 @@ def summarize_megadepth(res) -> str:
 # ----------------------------------------------------------------------------- synthetic
 
 
-def run_synth(extractors, per_source, max_kpts, seed, out_path, categories=None):
+def run_synth(extractors, per_source, max_kpts, seed, out_path, categories=None, modes=None):
     pairs = build_pairs(per_source, seed)
     if categories:
         pairs = [p for p in pairs if p["category"] in categories]
@@ -167,8 +187,8 @@ def run_synth(extractors, per_source, max_kpts, seed, out_path, categories=None)
                 return _eval_matches(f0_, f1o, m, p)
 
             # synthetic pairs already carry their own relative rotation, so the second image is taken as it is
-            modes = tuple(m for m in modes_for(e) if m != "upright")
-            for cfg, rec in evaluate_pair(exts[e], e, f0, p["img1"], None, matchers[e], score, modes):
+            e_modes = tuple(m for m in (modes or modes_for(e)) if m != "upright" and (m in modes_for(e) or m == "sim" and e not in INVARIANT))
+            for cfg, rec in evaluate_pair(exts[e], e, f0, p["img1"], None, matchers[e], score, e_modes, img0=p["img0"]):
                 rec.update(category=p["category"], source=p["source"])
                 res["configs"].setdefault(cfg, []).append(rec)
         if i % 10 == 0 or i == len(pairs) - 1:
@@ -207,6 +227,7 @@ def main():
     m.add_argument("--max-side", type=int, default=640)
     m.add_argument("--max-kpts", type=int, default=2048)
     m.add_argument("--seed", type=int, default=0)
+    m.add_argument("--modes", nargs="+", default=None, choices=["upright", "plain", "tta4"], help="default: all")
     m.add_argument("--out", default="results_rotated_md.json")
     s = sub.add_parser("synth")
     s.add_argument("--extractors", nargs="+", required=True)
@@ -214,15 +235,16 @@ def main():
     s.add_argument("--max-kpts", type=int, default=2048)
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--categories", nargs="+", default=None)
+    s.add_argument("--modes", nargs="+", default=None, choices=["plain", "tta4", "sim"], help="default: plain and tta4 (sim adds the joint rotation and scale search)")
     s.add_argument("--out", default="results_rotated_synth.json")
     for q in (m, s):
         q.add_argument("--report", default=None, help="print the table of an existing results file and exit")
     a = ap.parse_args()
     if a.cmd == "megadepth":
-        res = json.load(open(a.report)) if a.report else run_megadepth(a.root, a.extractors, a.n_pairs, a.max_side, a.max_kpts, a.seed, a.out)
+        res = json.load(open(a.report)) if a.report else run_megadepth(a.root, a.extractors, a.n_pairs, a.max_side, a.max_kpts, a.seed, a.out, a.modes)
         print(summarize_megadepth(res))
     else:
-        res = json.load(open(a.report)) if a.report else run_synth(a.extractors, a.per_source, a.max_kpts, a.seed, a.out, a.categories)
+        res = json.load(open(a.report)) if a.report else run_synth(a.extractors, a.per_source, a.max_kpts, a.seed, a.out, a.categories, a.modes)
         print(summarize_synth(res))
 
 

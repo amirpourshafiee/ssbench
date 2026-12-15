@@ -87,3 +87,41 @@ def test_match_best_variant_prefers_the_variant_with_more_matches():
     calls = iter([np.zeros((1, 2), int), np.zeros((4, 2), int), np.zeros((2, 2), int)])
     m, v, counts = rt.match_best_variant(f0, variants, lambda a, b: next(calls))
     assert counts == [1, 4, 2] and v.angle == 90 and len(m) == 4
+
+
+@pytest.mark.parametrize("angle,scale", [(0, 0.5), (0, 0.35), (90, 0.5), (30, 0.7), (-120, 0.5), (45, 1.4), (0, 2.0)])
+def test_scaled_canvas_matrix_maps_points_to_where_the_content_lands(angle, scale):
+    img, pts = _dots(240, 400)
+    rot, M = rt.rotate_image(img, angle, scale)
+    cen, _ = _centroids(rot, len(pts))
+    assert len(cen) == len(pts)
+    pred = pts @ M[:, :2].T + M[:, 2]
+    d = np.linalg.norm(pred[:, None] - cen[None], axis=2).min(axis=1)
+    assert d.max() < 1.0, (angle, scale, d)
+    expected = scale * max(img.shape[:2])
+    assert max(rot.shape[:2]) >= expected - 2
+
+
+def test_scaled_roundtrip_and_variant_order():
+    img, pts = _dots(240, 400)
+    vs = rt.extract_variants(_FakeExtractor(), img, base_angle=0.0, n_rot=2, scales=(1.0, 0.5))
+    assert [(v.scale, v.angle) for v in vs] == [(1.0, 0.0), (1.0, 180.0), (0.5, 0.0), (0.5, 180.0)]
+    for v in vs:
+        d = np.linalg.norm(v.f_orig.keypoints[:, None] - pts[None], axis=2).min(axis=1)
+        assert len(v.f_orig) == len(pts) and d.max() < 1.5, (v.scale, v.angle, d)
+
+
+def test_search_pair_candidates_and_choice():
+    f = Features(np.zeros((3, 2), np.float32), np.eye(3, dtype=np.float32), np.ones(3, np.float32), (10, 10))
+    a = [rt.Variant(0, f, f, 1.0), rt.Variant(0, f, f, 0.5)]
+    b = [rt.Variant(0, f, f, 1.0), rt.Variant(90, f, f, 1.0), rt.Variant(0, f, f, 0.5)]
+    seen = []
+
+    def selector(fa, fb):
+        seen.append(1)
+        n = len(seen)
+        return np.zeros((10 if n == 5 else 1, 2), int)
+
+    ba, bb, counts = rt.search_pair(a, b, selector)
+    # a1 against 3 b variants, then a(0.5) against the two scale 1 b variants
+    assert len(counts) == 5 and counts[4] == 10 and ba is a[1] and bb is b[1]

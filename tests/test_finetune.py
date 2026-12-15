@@ -35,6 +35,17 @@ def test_sample_homography_ranges_and_rotation_mix():
     assert angles.min() < -150 and angles.max() > 150
 
 
+def test_wide_scale_range_is_used_with_the_requested_probability():
+    rng = np.random.default_rng(0)
+    scales = np.array([ft.sample_homography(rng, 256, scale_range=(0.9, 1.1), wide_scale_range=(0.5, 2.0), wide_prob=0.5)[2] for _ in range(2000)])
+    assert scales.min() >= 0.5 - 1e-9 and scales.max() <= 2.0 + 1e-9
+    wide = ((scales < 0.9) | (scales > 1.1)).mean()
+    assert 0.40 < wide < 0.52  # about half the draws come from the wide range, minus the part of it that overlaps the narrow one
+    assert np.log(scales).mean() == pytest.approx(0.0, abs=0.08)
+    plain = np.array([ft.sample_homography(rng, 256, scale_range=(0.9, 1.1))[2] for _ in range(200)])
+    assert plain.min() >= 0.9 - 1e-9 and plain.max() <= 1.1 + 1e-9
+
+
 def test_warp_points_matches_opencv_perspective_transform():
     rng = np.random.default_rng(1)
     H, _, _ = ft.sample_homography(rng, 256)

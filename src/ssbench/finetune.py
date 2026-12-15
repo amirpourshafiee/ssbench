@@ -45,13 +45,16 @@ def warp_points_np(H: np.ndarray, pts: np.ndarray) -> np.ndarray:
 
 
 def sample_homography(rng: np.random.Generator, size: int, rot_prob: float = 0.85, scale_range=(1 / 3, 3.0),
-                      persp: float = 0.06, max_shift: float = 0.08, max_angle: float = 180.0, angle=None):
+                      persp: float = 0.06, max_shift: float = 0.08, max_angle: float = 180.0, angle=None,
+                      wide_scale_range=None, wide_prob: float = 0.0):
     """Random map from image A to image B, both size x size. Returns (3x3 float64 matrix, angle in degrees, scale).
 
-    With probability `rot_prob` the angle is uniform in [-max_angle, max_angle], otherwise in [-15, 15]; `angle` fixes it."""
+    With probability `rot_prob` the angle is uniform in [-max_angle, max_angle], otherwise in [-15, 15]; `angle` fixes it.
+    The scale is log-uniform in `scale_range`, or with probability `wide_prob` in `wide_scale_range`."""
     if angle is None:
         angle = rng.uniform(-max_angle, max_angle) if rng.random() < rot_prob else rng.uniform(-15, 15)
-    scale = float(np.exp(rng.uniform(np.log(scale_range[0]), np.log(scale_range[1]))))
+    rng_scale = wide_scale_range if (wide_scale_range is not None and rng.random() < wide_prob) else scale_range
+    scale = float(np.exp(rng.uniform(np.log(rng_scale[0]), np.log(rng_scale[1]))))
     shift = rng.uniform(-max_shift, max_shift, 2) * size
     c = (size - 1) / 2.0
     corners = np.array([[0, 0], [size - 1, 0], [size - 1, size - 1], [0, size - 1]], dtype=np.float64)
@@ -284,6 +287,9 @@ def main():
     ap.add_argument("--scale-min", type=float, default=0.75)
     ap.add_argument("--scale-max", type=float, default=1.33)
     ap.add_argument("--persp", type=float, default=0.03)
+    ap.add_argument("--wide-scale-min", type=float, default=None, help="with --wide-prob, a second, wider log-uniform scale range")
+    ap.add_argument("--wide-scale-max", type=float, default=None)
+    ap.add_argument("--wide-prob", type=float, default=0.0)
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--batch", type=int, default=4)
     ap.add_argument("--size", type=int, default=256)
@@ -308,6 +314,8 @@ def main():
     train_paths, val_paths = paths[:-args.val_images], paths[-args.val_images:]
     print(f"{len(train_paths)} training images, {len(val_paths)} held-out validation images", flush=True)
     hkw = dict(max_angle=args.max_angle, scale_range=(args.scale_min, args.scale_max), persp=args.persp, max_shift=0.05)
+    if args.wide_prob > 0:
+        hkw.update(wide_scale_range=(args.wide_scale_min, args.wide_scale_max), wide_prob=args.wide_prob)
     sampler = PairSampler(train_paths, args.size, args.seed, **hkw)
     val_items = PairSampler(val_paths, args.size, seed=12345, **hkw).batch(0, args.val_pairs)
 
