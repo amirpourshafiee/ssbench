@@ -1,0 +1,193 @@
+"""Keypoint detectors and descriptors behind one interface.
+
+sift     : OpenCV SIFT (Scale-Invariant Feature Transform), Difference of Gaussians detector, 128-d histogram descriptor.
+rootsift : same detections, descriptor L1-normalized then square-rooted (Arandjelovic and Zisserman, 2012).
+disk     : learned detector and descriptor (kornia port of DISK, trained with reinforcement learning on MegaDepth).
+aliked   : learned detector and descriptor (kornia port of ALIKED, n16 variant, differentiable keypoint detection).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+import torch
+
+torch.set_num_threads(2)
+
+
+@dataclass
+class Features:
+    keypoints: np.ndarray  # (N, 2) float32, x/y pixel coordinates in the processed image
+    descriptors: np.ndarray  # (N, D) float32
+    scores: np.ndarray  # (N,) float32, higher is better
+    image_size: tuple  # (width, height) of the processed image
+    scales: np.ndarray | None = None  # SIFT keypoint size, needed by LightGlue-SIFT
+    oris: np.ndarray | None = None  # SIFT orientation in radians, needed by LightGlue-SIFT
+
+    def __len__(self) -> int:
+        return len(self.keypoints)
+
+
+def load_image(path, max_side: int):
+    """Read an image as RGB uint8, resized so its long side is max_side. Returns (image, scale)."""
+    bgr = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise FileNotFoundError(path)
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    h, w = rgb.shape[:2]
+    scale = max_side / max(h, w)
+    if abs(scale - 1.0) > 1e-9:
+        new_size = (max(1, round(w * scale)), max(1, round(h * scale)))
+        rgb = cv2.resize(rgb, new_size, interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+    # Use the actual per-axis scale so intrinsics stay consistent after rounding.
+    return rgb, (rgb.shape[1] / w, rgb.shape[0] / h)
+
+
+def to_rootsift(desc: np.ndarray, eps: float = 1e-6) -> np.ndarray:
+    """RootSIFT: L1 normalize, element-wise square root (which makes the L2 norm 1)."""
+    d = desc / np.maximum(np.abs(desc).sum(axis=1, keepdims=True), eps)
+    d = np.sqrt(np.clip(d, eps, None))
+    return (d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), eps)).astype(np.float32)
+
+
+class SiftExtractor:
+    def __init__(self, max_kpts: int = 2048, contrast_threshold: float = 0.02, root: bool = False):
+        self.name = "rootsift" if root else "sift"
+        self.root = root
+        self.sift = cv2.SIFT_create(nfeatures=max_kpts, contrastThreshold=contrast_threshold)
+
+    def extract(self, rgb: np.ndarray) -> Features:
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        kps, desc = self.sift.detectAndCompute(gray, None)
+        h, w = gray.shape
+        if desc is None or len(kps) == 0:
+            return Features(np.zeros((0, 2), np.float32), np.zeros((0, 128), np.float32), np.zeros(0, np.float32), (w, h),
+                            np.zeros(0, np.float32), np.zeros(0, np.float32))
+        desc = desc.astype(np.float32)
+        if self.root:
+            desc = to_rootsift(desc)
+        return Features(
+            keypoints=np.array([k.pt for k in kps], dtype=np.float32),
+            descriptors=desc,
+            scores=np.array([k.response for k in kps], dtype=np.float32),
+            image_size=(w, h),
+            scales=np.array([k.size for k in kps], dtype=np.float32),
+            oris=np.deg2rad(np.array([k.angle for k in kps], dtype=np.float32)),
+        )
+
+
+def _to_tensor(rgb: np.ndarray, pad_to: int = 1) -> torch.Tensor:
+    h, w = rgb.shape[:2]
+    H, W = -(-h // pad_to) * pad_to, -(-w // pad_to) * pad_to
+    if (H, W) != (h, w):
+        padded = np.zeros((H, W, 3), dtype=rgb.dtype)
+        padded[:h, :w] = rgb
+        rgb = padded
+    return torch.from_numpy(np.ascontiguousarray(rgb)).permute(2, 0, 1)[None].float() / 255.0
+
+
+class DiskExtractor:
+    name = "disk"
+
+    def __init__(self, max_kpts: int = 2048):
+        from kornia.feature import DISK
+
+        self.max_kpts = max_kpts
+        self.model = DISK.from_pretrained("depth").eval()
+
+    @torch.inference_mode()
+    def extract(self, rgb: np.ndarray) -> Features:
+        h, w = rgb.shape[:2]
+        out = self.model(_to_tensor(rgb), n=self.max_kpts, pad_if_not_divisible=True)[0]
+        return Features(
+            out.keypoints.numpy().astype(np.float32),
+            out.descriptors.numpy().astype(np.float32),
+            out.detection_scores.numpy().astype(np.float32),
+            (w, h),
+        )
+
+
+class AlikedExtractor:
+    name = "aliked"
+
+    def __init__(self, max_kpts: int = 2048):
+        from kornia.feature import ALIKED
+
+        self.max_kpts = max_kpts
+        self.model = ALIKED.from_pretrained("aliked-n16").eval()
+
+    @torch.inference_mode()
+    def extract(self, rgb: np.ndarray) -> Features:
+        h, w = rgb.shape[:2]
+        out = self.model(_to_tensor(rgb, pad_to=32), image_size=torch.tensor([[w, h]]))[0]
+        kp, desc, sc = out.keypoints, out.descriptors, out.keypoint_scores
+        inside = (kp[:, 0] < w) & (kp[:, 1] < h) & (kp[:, 0] >= 0) & (kp[:, 1] >= 0)
+        kp, desc, sc = kp[inside], desc[inside], sc[inside]
+        order = sc.argsort(descending=True)[: self.max_kpts]
+        return Features(
+            kp[order].numpy().astype(np.float32),
+            desc[order].numpy().astype(np.float32),
+            sc[order].numpy().astype(np.float32),
+            (w, h),
+        )
+
+
+class KeyNetAffNetHardNetExtractor:
+    """Learned affine-covariant pipeline: KeyNet detector, AffNet affine shape and OriNet orientation, HardNet descriptor."""
+
+    name = "keynet"
+
+    def __init__(self, max_kpts: int = 2048):
+        from kornia.feature import KeyNetAffNetHardNet
+
+        self.model = KeyNetAffNetHardNet(num_features=max_kpts, upright=False, device=torch.device("cpu")).eval()
+
+    @torch.inference_mode()
+    def extract(self, rgb: np.ndarray) -> Features:
+        h, w = rgb.shape[:2]
+        gray = _to_tensor(rgb).mean(dim=1, keepdim=True)
+        lafs, resp, desc = self.model(gray)
+        return Features(
+            lafs[0, :, :, 2].numpy().astype(np.float32),  # LAF (local affine frame) centre
+            desc[0].numpy().astype(np.float32),
+            resp[0].numpy().astype(np.float32),
+            (w, h),
+        )
+
+
+class DedodeExtractor:
+    """DeDoDe: detector (L) and descriptor (B) trained separately, the 'decoupled' design."""
+
+    name = "dedode"
+
+    def __init__(self, max_kpts: int = 2048):
+        from kornia.feature import DeDoDe
+
+        self.max_kpts = max_kpts
+        self.model = DeDoDe.from_pretrained(detector_weights="L-upright", descriptor_weights="B-upright").eval()
+
+    @torch.inference_mode()
+    def extract(self, rgb: np.ndarray) -> Features:
+        h, w = rgb.shape[:2]
+        kp, sc, desc = self.model(_to_tensor(rgb), n=self.max_kpts)
+        # kornia reports pixel i at i + 0.5; every other extractor here uses integer pixel centres.
+        return Features((kp[0] - 0.5).numpy().astype(np.float32), desc[0].numpy().astype(np.float32),
+                        sc[0].numpy().astype(np.float32), (w, h))
+
+
+def get_extractor(name: str, max_kpts: int = 2048):
+    if name == "sift":
+        return SiftExtractor(max_kpts, root=False)
+    if name == "rootsift":
+        return SiftExtractor(max_kpts, root=True)
+    if name == "disk":
+        return DiskExtractor(max_kpts)
+    if name == "aliked":
+        return AlikedExtractor(max_kpts)
+    if name == "keynet":
+        return KeyNetAffNetHardNetExtractor(max_kpts)
+    if name == "dedode":
+        return DedodeExtractor(max_kpts)
+    raise ValueError(f"unknown extractor {name!r}")
