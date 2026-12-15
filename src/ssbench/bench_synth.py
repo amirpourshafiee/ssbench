@@ -7,6 +7,7 @@ Report only:  python -m ssbench.bench_synth --report results_synth.json
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import time
 from collections import defaultdict
@@ -62,25 +63,36 @@ def _eval_matches(f0, f1, matches, pair):
     return rec
 
 
-def run(extractors, per_source, max_kpts, seed, out_path):
+def to_original_coords(f, upscale: float):
+    """Keypoints of an image enlarged by `upscale` (cv2.resize, pixel centres at integers) back in the original frame."""
+    if upscale == 1:
+        return f
+    return dataclasses.replace(f, keypoints=((f.keypoints + 0.5) / upscale - 0.5).astype(np.float32))
+
+
+def run(extractors, per_source, max_kpts, seed, out_path, upscale: float = 1.0):
     pairs = build_pairs(per_source, seed)
     print(f"{len(pairs)} pairs ({per_source} per source x {len(SOURCES)} sources x {len(synth.CATEGORIES)} categories)", flush=True)
     results = {"meta": {"per_source": per_source, "max_kpts": max_kpts, "seed": seed, "cv2": cv2.__version__,
-                        "homography_thresh_px": HOMOGRAPHY_THRESH_PX}, "configs": {}, "extract_time_s": {}, "repeatability": {}}
+                        "homography_thresh_px": HOMOGRAPHY_THRESH_PX, "upscale": upscale}, "configs": {}, "extract_time_s": {}, "repeatability": {}}
     for ext_name in extractors:
         ext = get_extractor(ext_name, max_kpts)
         feats, times = [], []
         for i, p in enumerate(pairs):
+            i0, i1 = p["img0"], p["img1"]
+            if upscale != 1:
+                i0 = cv2.resize(i0, None, fx=upscale, fy=upscale, interpolation=cv2.INTER_CUBIC)
+                i1 = cv2.resize(i1, None, fx=upscale, fy=upscale, interpolation=cv2.INTER_CUBIC)
             t = time.perf_counter()
-            f0 = ext.extract(p["img0"])
-            f1 = ext.extract(p["img1"])
+            f0 = ext.extract(i0)
+            f1 = ext.extract(i1)
             times.append((time.perf_counter() - t) / 2)
             feats.append((f0, f1))
             if i % 20 == 0:
                 print(f"  [{ext_name}] extracted {i + 1}/{len(pairs)}", flush=True)
         results["extract_time_s"][ext_name] = float(np.mean(times))
         results["repeatability"][ext_name] = [
-            {"category": p["category"], "rep": synth.repeatability(f0.keypoints, f1.keypoints, p["H"], *p["img1"].shape[1::-1]),
+            {"category": p["category"], "rep": synth.repeatability(to_original_coords(f0, upscale).keypoints, to_original_coords(f1, upscale).keypoints, p["H"], *p["img1"].shape[1::-1]),
              "n0": len(f0), "n1": len(f1)} for p, (f0, f1) in zip(pairs, feats)]
         matchers = {f"ratio{r}": (lambda a, b, r=r: match_ratio_mnn(a.descriptors, b.descriptors, ratio=r)) for r in RATIOS}
         if ext_name in LIGHTGLUE_EXTRACTORS:
@@ -92,7 +104,7 @@ def run(extractors, per_source, max_kpts, seed, out_path):
             t0 = time.perf_counter()
             for p, (f0, f1) in zip(pairs, feats):
                 matches = fn(f0, f1)
-                rec = _eval_matches(f0, f1, matches, p)
+                rec = _eval_matches(to_original_coords(f0, upscale), to_original_coords(f1, upscale), matches, p)
                 rec.update(category=p["category"], source=p["source"])
                 recs.append(rec)
             results["configs"][cfg] = recs
@@ -145,22 +157,51 @@ def summarize(results, est="magsac", t=5.0) -> str:
     return "\n".join(lines)
 
 
+def restrict(res, per_source):
+    """Keep the first `per_source` pairs of every (source, category) cell. Pairs are stored in (source, category, k) order
+    and pair k of a cell does not depend on the per-source count, so this selects exactly the pairs a smaller run would use."""
+    big = res["meta"]["per_source"]
+    if per_source >= big:
+        return res
+    keep = lambda recs: [r for i, r in enumerate(recs) if i % big < per_source]
+    out = dict(res)
+    out["meta"] = dict(res["meta"], per_source=per_source)
+    out["configs"] = {k: keep(v) for k, v in res["configs"].items()}
+    out["repeatability"] = {k: keep(v) for k, v in res["repeatability"].items()}
+    return out
+
+
+def merge(parts):
+    """Combine result files. Runs with different per-source counts are cut down to the smallest, so every row uses the same pairs."""
+    if len({p["meta"]["seed"] for p in parts}) != 1:
+        raise ValueError("cannot merge runs with different seeds")
+    n = min(p["meta"]["per_source"] for p in parts)
+    parts = [restrict(p, n) for p in parts]
+    base = parts[0]
+    for p in parts[1:]:
+        base["configs"].update(p["configs"])
+        base["extract_time_s"].update(p["extract_time_s"])
+        base["repeatability"].update(p["repeatability"])
+    return base
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--extractors", nargs="+", default=["sift", "rootsift", "disk", "aliked"])
     ap.add_argument("--per-source", type=int, default=6)
     ap.add_argument("--max-kpts", type=int, default=2048)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--upscale", type=float, default=1.0, help="enlarge both images before extraction (learned models are trained on larger images)")
     ap.add_argument("--out", default="results_synth.json")
-    ap.add_argument("--report", default=None, help="print tables from an existing results file and exit")
+    ap.add_argument("--report", nargs="+", default=None, help="print tables from existing results files (merged) and exit")
     args = ap.parse_args()
     if args.report:
-        res = json.load(open(args.report))
-        print(summarize(res, "magsac"))
-        print()
-        print(summarize(res, "ransac"))
+        res = merge([json.load(open(p)) for p in args.report])
+        for est, t in (("magsac", 5.0), ("magsac", 2.0), ("ransac", 5.0)):
+            print(summarize(res, est, t))
+            print()
         return
-    res = run(args.extractors, args.per_source, args.max_kpts, args.seed, args.out)
+    res = run(args.extractors, args.per_source, args.max_kpts, args.seed, args.out, args.upscale)
     print(summarize(res, "magsac"))
 
 

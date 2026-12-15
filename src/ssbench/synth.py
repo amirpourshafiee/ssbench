@@ -1,7 +1,7 @@
 """Controlled image pairs with an exact ground-truth homography, plus homography-level metrics.
 
 Categories stress one thing at a time:
-  scale        uniform zoom between 1.5x and 3x, in either direction, with a small rotation
+  scale        uniform zoom between 2x and 4x, in either direction, with a small rotation
   rotation     in-plane rotation, uniform in [-180, 180] degrees
   viewpoint    perspective tilt from random corner displacement
   illumination gamma, contrast, brightness, noise and blur on top of a small similarity warp
@@ -50,23 +50,28 @@ def _warp(img: np.ndarray, H: np.ndarray) -> np.ndarray:
 
 def _photometric(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     x = img.astype(np.float32) / 255.0
-    x = np.power(x, rng.uniform(0.4, 2.5))
-    x = (x - 0.5) * rng.uniform(0.5, 1.5) + 0.5 + rng.uniform(-0.15, 0.15)
-    x = x + rng.normal(0, rng.uniform(0.01, 0.06), size=x.shape).astype(np.float32)
+    x = np.power(x, rng.uniform(0.3, 3.0))
+    x = (x - 0.5) * rng.uniform(0.4, 1.6) + 0.5 + rng.uniform(-0.15, 0.15)
+    x = x + rng.normal(0, rng.uniform(0.02, 0.10), size=x.shape).astype(np.float32)
     x = np.clip(x, 0, 1)
     out = (x * 255).astype(np.uint8)
-    sigma = rng.uniform(0.0, 1.5)
+    sigma = rng.uniform(0.0, 2.0)
     if sigma > 0.3:
         out = cv2.GaussianBlur(out, (0, 0), sigmaX=sigma)
     return out
 
 
-def _covisible_fraction(H: np.ndarray, w: int, h: int) -> float:
-    """Fraction of the second image covered by the warped first image."""
+def _coverage(H: np.ndarray, w: int, h: int) -> float:
+    """Fraction of a w x h frame covered by the frame warped with H."""
     quad = cv2.perspectiveTransform(np.array([[[0, 0], [w, 0], [w, h], [0, h]]], dtype=np.float32), H)[0]
     mask = np.zeros((h, w), np.uint8)
     cv2.fillConvexPoly(mask, np.round(quad).astype(np.int32), 1)
     return float(mask.mean())
+
+
+def _covisible_fraction(H: np.ndarray, w: int, h: int) -> float:
+    """Smaller of: share of image 1 covered by image 0, share of image 0 visible in image 1."""
+    return min(_coverage(H, w, h), _coverage(np.linalg.inv(H), w, h))
 
 
 def _is_valid(H: np.ndarray, w: int, h: int) -> bool:
@@ -84,7 +89,7 @@ def _is_valid(H: np.ndarray, w: int, h: int) -> bool:
 
 def _random_homography(category: str, w: int, h: int, rng: np.random.Generator) -> np.ndarray:
     if category == "scale":
-        s = float(np.exp(rng.uniform(np.log(1.5), np.log(3.0))))
+        s = float(np.exp(rng.uniform(np.log(2.0), np.log(4.0))))
         s = s if rng.random() < 0.5 else 1.0 / s
         return similarity(w, h, s, rng.uniform(-15, 15), rng.uniform(-0.05, 0.05) * w, rng.uniform(-0.05, 0.05) * h)
     if category == "rotation":
@@ -92,7 +97,7 @@ def _random_homography(category: str, w: int, h: int, rng: np.random.Generator) 
     if category == "illumination":
         return similarity(w, h, rng.uniform(0.95, 1.05), rng.uniform(-5, 5), rng.uniform(-0.02, 0.02) * w, rng.uniform(-0.02, 0.02) * h)
     if category == "viewpoint":
-        j = 0.18 * min(w, h)
+        j = 0.28 * min(w, h)
         src = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
         dst = src + rng.uniform(-j, j, size=(4, 2)).astype(np.float32)
         return cv2.getPerspectiveTransform(src, dst).astype(np.float64)
@@ -105,7 +110,7 @@ def make_pair(img: np.ndarray, category: str, rng: np.random.Generator):
         img0 = random_crop(img, rng)
         h, w = img0.shape[:2]
         H = _random_homography(category, w, h, rng)
-        if not _is_valid(H, w, h) or _covisible_fraction(H, w, h) < 0.25:
+        if not _is_valid(H, w, h) or _covisible_fraction(H, w, h) < 0.05:
             continue
         img1 = _warp(img0, H)
         if category == "illumination":

@@ -73,7 +73,7 @@ def test_lightglue_sift_requires_scales_and_orientations():
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["disk", "aliked"])
+@pytest.mark.parametrize("name", ["disk", "aliked", "keynet", "dedode"])
 def test_learned_extractors_keypoints_are_pixel_aligned(name):
     """Keypoints must land on the right pixels: a pure 3 px shift must be recovered to sub-pixel accuracy."""
     img0, _, _ = _pair("illumination", seed=2)

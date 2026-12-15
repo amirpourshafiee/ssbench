@@ -18,7 +18,7 @@ def test_pairs_are_valid_and_reproducible(category):
     img0, img1, H = a
     assert img0.shape == img1.shape and img0.dtype == np.uint8
     assert synth._is_valid(H, img0.shape[1], img0.shape[0])
-    assert synth._covisible_fraction(H, img0.shape[1], img0.shape[0]) >= 0.25
+    assert synth._covisible_fraction(H, img0.shape[1], img0.shape[0]) >= 0.05
 
 
 def test_is_valid_rejects_reflection_and_degenerate_scale():
