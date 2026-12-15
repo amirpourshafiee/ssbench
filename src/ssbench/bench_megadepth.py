@@ -10,6 +10,8 @@ partly finished config continues from its last checkpoint (--resume).
 from __future__ import annotations
 
 import argparse
+import ctypes
+import gc
 import json
 import time
 from pathlib import Path
@@ -52,26 +54,54 @@ def load_features(path: Path):
     return f, tuple(float(v) for v in z["scale_xy"])
 
 
+def _trim_memory() -> None:
+    """Return freed heap pages to the OS. The extractors have transient peaks of 5 to 6 GB at 1600 x 1600."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except OSError:
+        pass
+
+
+def extract_missing(ext_name, names, img_dir, max_side, max_kpts, cache_dir, results=None, log_every=50) -> int:
+    """Write the features of every uncached image to the cache and keep nothing in memory. Returns how many were new."""
+    todo = [n for n in names if not _cache_path(cache_dir, n).exists()]
+    if not todo:
+        return 0
+    ext = get_extractor(ext_name, max_kpts)
+    times = []
+    for i, n in enumerate(todo):
+        rgb, scale = load_image(Path(img_dir) / n, max_side)
+        t = time.perf_counter()
+        f = ext.extract(rgb)
+        times.append(time.perf_counter() - t)
+        save_features(_cache_path(cache_dir, n), f, scale)
+        del f, rgb
+        _trim_memory()
+        if i % log_every == 0:
+            print(f"  [{ext_name}] extracted {i + 1}/{len(todo)} new images", flush=True)
+    if results is not None:
+        results["extract_time_s"][ext_name] = float(np.mean(times))
+    return len(todo)
+
+
 def extract_all(ext_name, names, img_dir, max_side, max_kpts, cache_dir, results):
-    """Features and resize scales for every image. Uses the disk cache; loads the model only on the first miss."""
-    ext, feats, scales, times = None, {}, {}, []
+    """Features and resize scales for every image. With a cache directory the model is freed before features are loaded."""
+    if cache_dir is not None:
+        extract_missing(ext_name, names, img_dir, max_side, max_kpts, cache_dir, results)
+        _trim_memory()
+        loaded = {n: load_features(_cache_path(cache_dir, n)) for n in names}
+        return {n: v[0] for n, v in loaded.items()}, {n: v[1] for n, v in loaded.items()}
+    ext = get_extractor(ext_name, max_kpts)
+    feats, scales, times = {}, {}, []
     for i, n in enumerate(names):
-        path = _cache_path(cache_dir, n) if cache_dir else None
-        if path is not None and path.exists():
-            feats[n], scales[n] = load_features(path)
-        else:
-            if ext is None:
-                ext = get_extractor(ext_name, max_kpts)
-            rgb, scale = load_image(Path(img_dir) / n, max_side)
-            t = time.perf_counter()
-            feats[n], scales[n] = ext.extract(rgb), scale
-            times.append(time.perf_counter() - t)
-            if path is not None:
-                save_features(path, feats[n], scale)
+        rgb, scale = load_image(Path(img_dir) / n, max_side)
+        t = time.perf_counter()
+        feats[n], scales[n] = ext.extract(rgb), scale
+        times.append(time.perf_counter() - t)
         if i % 50 == 0:
             print(f"  [{ext_name}] features {i + 1}/{len(names)}", flush=True)
-    if times:
-        results["extract_time_s"][ext_name] = float(np.mean(times))
+    results["extract_time_s"][ext_name] = float(np.mean(times))
     return feats, scales
 
 
@@ -171,6 +201,17 @@ def run(root, extractors, n_pairs, max_side, max_kpts, seed, out_path, configs=N
     return results
 
 
+def extract_only(root, extractors, n_pairs, max_side, max_kpts, seed, cache_dir) -> int:
+    """Fill the feature cache and exit, so extraction runs in its own short-lived process."""
+    root = Path(root)
+    pairs = subsample(load_pairs(find_pairs_file(root)), n_pairs, seed)
+    names = sorted({p.name0 for p in pairs} | {p.name1 for p in pairs})
+    new = 0
+    for e in extractors:
+        new += extract_missing(e, names, root / "images", max_side, max_kpts, Path(cache_dir) / f"{e}_{max_side}_{max_kpts}")
+    return new
+
+
 def summarize(results, estimator="magsac") -> str:
     """AUC table. Each row uses the pixel threshold with the best mean AUC (tuned on the test pairs, for every row alike)."""
     rows = []
@@ -212,7 +253,12 @@ def main():
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--out", default="results_md1500.json")
     ap.add_argument("--report", default=None)
+    ap.add_argument("--extract-only", action="store_true", help="only fill the feature cache for --extractors, then exit")
     args = ap.parse_args()
+    if args.extract_only:
+        n = extract_only(args.root, args.extractors, args.n_pairs or None, args.max_side, args.max_kpts, args.seed, args.cache_dir)
+        print(f"extracted {n} new images")
+        return
     if args.report:
         res = json.load(open(args.report))
         print(summarize(res, "magsac"))

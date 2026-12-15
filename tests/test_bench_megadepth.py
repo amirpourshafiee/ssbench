@@ -105,3 +105,24 @@ def test_resume_refuses_results_made_with_other_settings(tmp_path):
     except ValueError:
         return
     raise AssertionError("expected ValueError")
+
+
+def test_extract_only_fills_the_cache_without_running_the_matching_stage(tmp_path):
+    root = _make_dataset(tmp_path)
+    cache = tmp_path / "cache"
+    n = bm.extract_only(root, ["sift"], None, 384, 500, 0, cache)
+    sub = cache / "sift_384_500"
+    assert n == len(list(sub.glob("*.npz"))) and n > 0
+    assert bm.extract_only(root, ["sift"], None, 384, 500, 0, cache) == 0  # second call has nothing to do
+
+
+def test_cached_extraction_matches_in_memory_extraction(tmp_path):
+    root = _make_dataset(tmp_path)
+    names = sorted({p.name0 for p in bm.load_pairs(bm.find_pairs_file(root))} | {p.name1 for p in bm.load_pairs(bm.find_pairs_file(root))})
+    res = {"extract_time_s": {}}
+    f_mem, s_mem = bm.extract_all("sift", names, root / "images", 384, 500, None, res)
+    f_disk, s_disk = bm.extract_all("sift", names, root / "images", 384, 500, tmp_path / "c", res)
+    for n in names:
+        np.testing.assert_array_equal(f_mem[n].keypoints, f_disk[n].keypoints)
+        np.testing.assert_array_equal(f_mem[n].descriptors, f_disk[n].descriptors)
+        assert s_mem[n] == s_disk[n]
