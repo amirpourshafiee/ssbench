@@ -97,3 +97,23 @@ def test_lightglue_matches_are_mostly_correct(name, lg):
     h, w = img1.shape[:2]
     n, ok, _ = synth.match_quality(f0.keypoints, f1.keypoints, m, H, w, h)
     assert n >= 30 and ok / n > 0.7
+
+
+def test_configure_threads_reads_the_environment_and_leaves_torch_alone_when_unset(monkeypatch):
+    import torch
+
+    from ssbench import features
+
+    before = torch.get_num_threads()
+    try:
+        monkeypatch.delenv("SSBENCH_THREADS", raising=False)
+        assert features.configure_threads() is None and torch.get_num_threads() == before
+        monkeypatch.setenv("SSBENCH_THREADS", "")
+        assert features.configure_threads() is None
+        monkeypatch.setenv("SSBENCH_THREADS", "0")
+        assert features.configure_threads() is None
+        monkeypatch.setenv("SSBENCH_THREADS", "1")
+        assert features.configure_threads() == 1 and torch.get_num_threads() == 1
+        assert features.configure_threads("2") == 2 and torch.get_num_threads() == 2  # explicit value wins over the environment
+    finally:
+        torch.set_num_threads(before)

@@ -136,6 +136,21 @@ Detector repeatability at 3 px: learned detectors win on viewpoint (78-80% vs 51
 - Synthetic pairs: 30 per category, wide intervals, single-photo pairs.
 - LightGlue runs with pruning off. Pretrained weights come from kornia and were trained on other data than SIFT-era baselines saw.
 
+## Run it on a Mac
+
+CPU only, native macOS (Apple Silicon or Intel). One script creates a virtual environment, installs the pinned packages, downloads
+MegaDepth-1500 (retrying when the server answers 429), runs every step resumably and prints the report:
+
+```
+SSBENCH_N_PAIRS=100 bash scripts/run_on_mac.sh   # quick check first: times your machine, features are reused later
+bash scripts/run_on_mac.sh                       # all 1500 pairs, 1600 px
+```
+
+It needs about 9 GB of free disk and Python 3.10 or newer. The ALIKED and DISK extractors peak near 6 GB on the three 1600 x 1600 images,
+so a 16 GB Mac is comfortable and an 8 GB Mac will swap. The Apple GPU (MPS) is not used. Expect results within the confidence intervals above,
+not identical to the decimal, because math libraries and the OpenCV build differ between machines. The script prints the versions it used (`work/versions.txt`).
+The Linux numbers above came from 2 CPU cores in about 6 hours. I have not timed a Mac, so any speedup is an estimate until you run the quick check.
+
 ## Reproduce
 
 ```

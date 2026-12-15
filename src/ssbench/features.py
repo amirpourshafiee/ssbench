@@ -8,13 +8,29 @@ aliked   : learned detector and descriptor (kornia port of ALIKED, n16 variant, 
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 import cv2
 import numpy as np
 import torch
 
-torch.set_num_threads(2)
+
+def configure_threads(value=None):
+    """Set the torch CPU thread count from SSBENCH_THREADS (or `value`). Unset, empty or 0 keeps torch's default.
+
+    On Apple Silicon the 4 efficiency cores of an M1 can slow tightly synchronised parallel loops, so
+    scripts/run_on_mac.sh passes the number of performance cores.
+    """
+    raw = os.environ.get("SSBENCH_THREADS", "") if value is None else str(value)
+    n = int(raw) if raw.strip() else 0
+    if n > 0:
+        torch.set_num_threads(n)
+        return n
+    return None
+
+
+configure_threads()
 
 
 @dataclass
