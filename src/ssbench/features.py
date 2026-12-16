@@ -181,6 +181,47 @@ class HybridAlikedExtractor:
         f = self.det.extract(rgb)
         return Features(f.keypoints, self.desc.describe_at(rgb, f.keypoints), f.scores, f.image_size)
 
+    def describe_at(self, rgb: np.ndarray, keypoints: np.ndarray) -> np.ndarray:
+        return self.desc.describe_at(rgb, keypoints)
+
+
+PYRAMID = (1.0, 0.71, 0.5, 0.35, 0.25)
+
+
+def pyramid_budget(max_kpts: int, levels=PYRAMID) -> list:
+    """Keypoints per level, proportional to the level's area (a level has as much image as its area), at least 1 each."""
+    area = np.array(levels, float) ** 2
+    return [max(1, int(round(max_kpts * a / area.sum()))) for a in area]
+
+
+class MultiScaleExtractor:
+    """Runs a base extractor on an image pyramid (shrink factors `levels`) and pools the keypoints, mapped back to the full
+    image. A learned detector only tolerates about 0.7x to 1.4x; with the pyramid, a region seen 2 to 4x larger in one image
+    is also described at a matching size in the other. Descriptors stay those of the base model, so its matcher still applies."""
+
+    def __init__(self, base, levels=PYRAMID, name: str = "ms"):
+        self.base, self.levels, self.name = base, tuple(levels), name
+        self.max_kpts = base.max_kpts
+
+    def extract(self, rgb: np.ndarray) -> Features:
+        h, w = rgb.shape[:2]
+        kps, descs, scores = [], [], []
+        saved = self.base.max_kpts
+        try:
+            for s, n in zip(self.levels, pyramid_budget(self.max_kpts, self.levels)):
+                nw, nh = max(32, int(round(w * s))), max(32, int(round(h * s)))
+                img = rgb if (nw, nh) == (w, h) else cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_AREA)
+                self.base.max_kpts = n
+                f = self.base.extract(img)
+                sx, sy = nw / w, nh / h
+                kps.append((f.keypoints + 0.5) / [sx, sy] - 0.5)  # pixel centres: x' = (x + 0.5) * s - 0.5
+                descs.append(f.descriptors)
+                scores.append(f.scores)
+        finally:
+            self.base.max_kpts = saved
+        return Features(np.concatenate(kps).astype(np.float32), np.concatenate(descs).astype(np.float32),
+                        np.concatenate(scores).astype(np.float32), (w, h))
+
 
 class KeyNetAffNetHardNetExtractor:
     """Learned affine-covariant pipeline: KeyNet detector, AffNet affine shape and OriNet orientation, HardNet descriptor."""
@@ -236,6 +277,8 @@ def get_extractor(name: str, max_kpts: int = 2048):
         return AlikedExtractor(max_kpts)
     if name == "aliked_rot":  # the ALIKED authors' rotation-augmented weights
         return AlikedExtractor(max_kpts, model_name="aliked-n16rot", name=name)
+    if name.startswith("alikedms_"):  # alikedms_<ALIKED-family name>: the same model on an image pyramid
+        return MultiScaleExtractor(get_extractor(name[len("alikedms_"):], max_kpts), name=name)
     if name.startswith("alikedhyb_"):  # alikedhyb_<detector name>__<descriptor name>, both ALIKED-family names
         det, desc = name[len("alikedhyb_"):].split("__")
         return HybridAlikedExtractor(get_extractor(det, max_kpts), get_extractor(desc, max_kpts), name)

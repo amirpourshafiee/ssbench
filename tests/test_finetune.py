@@ -188,3 +188,24 @@ def test_validate_runs_and_reports_buckets():
     items = [ft.make_training_pair(_blob_image(seed=i), rng, 128) for i in range(3)]
     out = ft.validate(teacher, items, 128)
     assert "all" in out and 0 <= out["all"]["precision"] <= 1 and out["all"]["correct"] >= 0 and out["all"]["kpts"] > 0
+
+
+@pytest.mark.slow
+def test_desc_only_step_uses_the_frozen_detectors_points_and_has_no_score_term():
+    from kornia.feature import ALIKED
+
+    student, teacher = ft.build_models("aliked-n16rot", "aliked-n16")
+    pm = ALIKED.from_pretrained("aliked-n16rot").eval()
+    rng = np.random.default_rng(2)
+    items = [ft.make_training_pair(_blob_image(seed=i), rng, 128) for i in range(2)]
+    A = torch.from_numpy(np.stack([it["A"] for it in items])).permute(0, 3, 1, 2).contiguous()
+    kps_pm, _, _, _ = ft.teacher_targets(teacher, A, 64, pm)
+    with torch.no_grad():
+        kps_own, _, _ = pm.dkd(pm.extract_dense_map(A)[1])
+    assert torch.allclose(torch.sort(kps_pm[0][:, 0])[0], torch.sort(kps_own[0][:, 0])[0])  # same points as the frozen detector
+    loss, info = ft.training_step(student, teacher, items, 128, max_kpts=64, point_model=pm, desc_only=True)
+    assert info["score"] == 0.0 and info["anchor_score"] == 0.0 and np.isfinite(info["loss"])
+    loss.backward()
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for n, p in student.named_parameters() if "desc_head" in n)
+    out = ft.validate(student, items, 128, point_model=pm)
+    assert out["all"]["kpts"] > 0

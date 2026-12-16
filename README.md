@@ -6,6 +6,7 @@
 > - SIFT is still better on large zoom-in (synthetic scale category: SIFT 88%, best learned 65 to 68%), probably because the zoomed-in image has too little detail left for the learned models to match (an information limit more than a tolerance limit).
 > - I fine-tuned ALIKED for rotation and scale twice on a CPU. Neither fine-tune beat the authors' own rotation-trained weights, and the second is no better than stock ALIKED plus the search. The best system found is the authors' rotation weights + rotation search + LightGlue. This is a benchmark and a negative result, not a new method.
 > - Diagnostics show why the fine-tunes failed: they improved the descriptor but made the detector much less rotation repeatable. The authors' detector with my descriptor ties the authors' model on real photos. A linear steerer (one network pass instead of four) is 4x faster but costs 9 to 22 AUC@5 points on real photos.
+> - Round four: training only the descriptor on the authors' frozen detector (v3) gives the best rotated real-photo score so far (54.4 AUC@5 vs 51.6), though within noise of the authors' model. Choosing the rotation with the steerer and then describing once more (steer2) matches the 4x search with LightGlue at half the network passes. An image pyramid fixes scale for the ratio-test matcher but not against SIFT.
 > - Caveats: the rotated real-photo evidence is 60 + 60 pairs from two MegaDepth scenes with one run per model; the Mac script was never run on a Mac; the sections below say what each number does and does not show.
 
 ### The rotation results in three pictures
@@ -422,6 +423,71 @@ The steerer paper also trains the descriptor and the steerer together (its setti
 - A frozen-descriptor steerer is a real 4x saving in extraction, but on real photos it costs 9 to 22 AUC@5 points. Use the search unless extraction time is the binding constraint.
 - Limits: diagnostics use synthetic similarity warps (no viewpoint change, no lighting change) on 30 + 30 images. The pose results are one set of 60 pairs from two scenes. The steerers are fitted on COCO only.
 
+## Round four: a descriptor-only fine-tune (v3), a two-pass rotation search, and multi-scale detection
+
+Three follow-ups to round three. All are evaluated on the same 60 fresh rotated MegaDepth pairs, with MAGSAC++ at 0.25 px.
+The synthetic scale category was re-run with SIFT and the single-scale models in the same run (40 pairs). Reports:
+`results/rot_md_fresh_round4_report.md`, `results/rot_synth_scale_report.md` and `results/diagnose_v3_report.md`.
+The settings for all three were fixed before any of them was evaluated. These fresh pairs have now served several comparisons, though nothing was tuned on them.
+
+**v3: train only the descriptor, keep the authors' detector frozen.** Round three showed that my fine-tunes broke the detector.
+v3 starts from the authors' rotation weights (aliked-n16rot) and uses the v2 scale mix. The training points are the frozen n16rot detector's keypoints on A,
+and the targets are the upright aliked-n16 descriptors at those points, so the descriptors stay in the space the LightGlue weights expect. There is no score-map loss.
+It is deployed as `alikedhyb_aliked_rot__alikedft_aliked_rot5` (their detector, my descriptor; `finetune.py --points-from aliked-n16rot --desc-only`).
+Training ran 1000 steps on 2 CPU cores. In-distribution validation went from 53.8 to 63.9 correct matches per pair and plateaued after about 250 steps.
+
+| test | authors' rotation weights | v3 (their detector, my descriptor) | difference |
+|---|---|---|---|
+| rotated MegaDepth, LightGlue + search, AUC@5 | 51.6 | **54.4** | +2.8 [-4.9, +10.2] |
+| rotated MegaDepth, ratio test + search, AUC@5 | 46.6 | 42.9 | -3.7 [-10.2, +2.6] |
+| synthetic scale pairs, LightGlue, success % | 50 | 52 | +2.5 [0.0, +7.5] |
+| synthetic scale pairs, ratio test, success % | 20 | 42 | +22.5 [+10.0, +35.1] |
+| descriptor accuracy at ground-truth points, MegaDepth photos, 45 / 60 deg | 92.1 / 78.3 | 96.4 / 77.9 | |
+| descriptor accuracy at ground-truth points, MegaDepth photos, scale 0.35 / 0.5 | 17.5 / 66.0 | 57.4 / 91.0 | |
+
+v3 is the highest AUC@5 on rotated real photos of anything I have run, and it beats SIFT by +26.5 [+16.9, +35.9]. But it is not separable from the authors' model,
+and it is worse with the ratio test. It also matches v2's descriptor on the same detector (+1.4 [-6.8, +9.6]).
+The descriptor clearly gained on scale. The full pipeline gains little there, because the authors' detector is itself weak on large zoom
+(its repeatability at 2.83x is 66% against 80% for stock ALIKED, round three).
+
+**steer2: use the steerer only to choose the rotation, then describe once more.** The second image is described once. Its four steered candidates are scored with cheap
+ratio-test match counts, and only the winning rotation is re-extracted for real. That is 2 network passes (1 when no rotation is needed) and one call of the final matcher,
+against 4 passes and 4 matcher calls for the search.
+
+| model + matcher | search | steer (round three) | steer2 | steer2 minus search |
+|---|---|---|---|---|
+| authors' weights + LightGlue | 51.6 | 42.3 | 51.2 | -0.5 [-5.4, +4.0] |
+| v3 + LightGlue | 54.4 | | 53.8 | -0.6 [-3.9, +1.9] |
+| authors' weights + ratio test | 46.6 | 32.0 | 41.6 | -5.0 [-10.0, -0.6] |
+| stock ALIKED + LightGlue | 46.3 | 24.3 | 38.9 | -7.4 [-13.5, -2.6] |
+| stock ALIKED + ratio test | 27.0 | 10.2 | 25.4 | -1.6 [-4.1, -0.0] |
+
+With LightGlue on the rotation-trained descriptors, steer2 matches the full search at half the network passes and a quarter of the LightGlue calls.
+Elsewhere it loses 2 to 7 points. The cause is the rotation choice: it is right 82 to 83% of the time, against 87 to 97% for the search.
+Choosing with LightGlue instead of the ratio test might close that gap, at more cost. I have not tested it.
+
+**Multi-scale detection (`alikedms_<model>`).** The base model runs on a pyramid of shrink factors 1, 0.71, 0.5, 0.35 and 0.25. The keypoint budget is split by level area,
+and the keypoints are mapped back to the full image. The extraction cost is about 2x.
+
+| test | single scale | multi-scale | difference |
+|---|---|---|---|
+| synthetic scale, stock ALIKED + LightGlue | 68 | 68 | +0.0 [-12.5, +12.5] |
+| synthetic scale, stock ALIKED + ratio test | 50 | 65 | +15.0 [+2.5, +27.5] |
+| synthetic scale, authors' weights + LightGlue | 50 | 57 | +7.5 [0.0, +17.5] |
+| synthetic scale, authors' weights + ratio test | 20 | 52 | +32.5 [+17.5, +47.5] |
+| rotated MegaDepth, authors' weights + LightGlue, AUC@5 | 51.6 | 50.2 | -1.5 [-8.9, +6.0] |
+
+The pyramid fixes the ratio-test pipelines on scale and costs nothing detectable on real photos. It does not help stock ALIKED with LightGlue, which already handled what it could.
+SIFT still scores 88% on these scale pairs. The best learned row is 20 points behind (-20.0 [-35.0, -7.5]).
+Consistent with round two, the remaining failures are large zoom-ins, where the zoomed image has too little detail left.
+
+**What round four says, frankly.**
+- v3 is the first fine-tune that is not worse than the authors' weights. Keeping their detector and training only the descriptor fixed what v1 and v2 broke.
+  It is better on scale at the descriptor level, and it has the best point estimate on rotated real photos. That gain is within the noise of 60 pairs, so I cannot claim it beats them.
+- steer2 is the practical win. It matches the 4x search for the rotation-trained models with LightGlue at about half the cost.
+- Multi-scale detection is worth it only with the ratio-test matcher. Against SIFT on large zoom it is not enough.
+- Limits: one training run for v3, 60 real pairs from two scenes, 40 synthetic scale pairs, and the scale-only synthetic re-run (rotation, viewpoint and illumination were not re-run for these models).
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -491,4 +557,8 @@ SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth -
 SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors alikedhyb_aliked_rot__alikedft_rot4 alikedhyb_alikedft_rot4__aliked_rot --modes tta4 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_hybrid.json
 PYTHONPATH=src python -m ssbench.bench_rotated megadepth --report results/rot_md_fresh.json results/rot_md_fresh_steer.json results/rot_md_fresh_hybrid.json --threshold 0.25 --compare aliked_rot+lightglue+steer aliked_rot+lightglue+tta4
 PYTHONPATH=src python -m ssbench.steerer time --extractor aliked_rot --images <a few MegaDepth images>
+# round four: descriptor-only fine-tune, steer2, multi-scale
+PYTHONPATH=src python -m ssbench.finetune --images <coco_dir> --out ckpt --tag rot5 --steps 1000 --batch 4 --lr 5e-5 --threads 2 --val-every 250 --ckpt-every 50 --scale-min 0.8 --scale-max 1.25 --wide-scale-min 0.5 --wide-scale-max 2.0 --wide-prob 0.6 --seed 2 --init aliked-n16rot --teacher aliked-n16 --points-from aliked-n16rot --desc-only
+SSBENCH_CKPT_DIR=checkpoints PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors alikedhyb_aliked_rot__alikedft_aliked_rot5 --modes tta4 steer2 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_v3.json
+SSBENCH_CKPT_DIR=checkpoints PYTHONPATH=src python -m ssbench.bench_rotated synth --extractors sift aliked aliked_rot alikedms_aliked alikedms_aliked_rot --categories scale --per-source 8 --seed 1 --modes plain tta4 --out results/rot_synth_scale_multiscale.json
 ```

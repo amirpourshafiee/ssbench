@@ -221,3 +221,53 @@ def test_merge_results_adds_configs_only_for_the_same_pairs():
     c = {"meta": dict(a["meta"]) | {"thetas": [11.0]}, "configs": {}}
     with pytest.raises(ValueError, match="different pairs"):
         br.merge_results([a, c])
+
+
+def test_steer2_chooses_with_the_steerer_then_extracts_once_more_at_that_rotation(monkeypatch):
+    img, _ = _dots()
+    calls = []
+
+    class Counting(_FakeExtractor):
+        def extract(self, rgb):
+            calls.append(rgb.shape[:2])
+            return super().extract(rgb)
+
+    ext = Counting()
+    f0 = ext.extract(img)
+    calls.clear()
+    import ssbench.steerer as st
+
+    monkeypatch.setattr(st, "load_for", lambda name: {k: np.eye(2) for k in range(4)})
+
+    def prefer_k2(a, b):  # pretend the third candidate (k = 2) gets the most matches
+        n = {0: 1, 1: 2, 2: 5, 3: 3}[getattr(b, "_k", 0)]
+        return np.zeros((n, 2), int)
+
+    orig = st.steered_variants
+
+    def tagged(plain, Ms):
+        vs = orig(plain, Ms)
+        for k, v in enumerate(vs):
+            object.__setattr__(v.f_rot, "_k", k)
+        return vs
+
+    monkeypatch.setattr(st, "steered_variants", tagged)
+    out = dict(br.evaluate_pair(ext, "aliked", f0, img, 0.0, {"ratio0.9": prefer_k2}, lambda a, b, m: {"err": 0.0}, ("steer2",)))
+    rec = out["aliked+ratio0.9+steer2"]
+    assert len(calls) == 2  # the plain extraction, then one more at the chosen rotation
+    assert rec["picked_correct"] is False  # theta = 0, so k = 0 was right and k = 2 was picked
+
+
+def test_merge_and_compare_synth():
+    def recs(ok):
+        return [{"err_magsac": 1.0 if o else 99.0, "category": c, "source": "s"} for o, c in zip(ok, ["scale", "rotation"] * 5)]
+    meta = {"seed": 1, "per_source": 1, "n_pairs": 10}
+    a = {"meta": meta, "configs": {"a": recs([1] * 10)}}
+    b = {"meta": meta, "configs": {"b": recs([1, 1] + [0, 1] * 4)}}
+    m = br.merge_synth([a, b])
+    txt = br.compare_synth(m, [("a", "b")], n_boot=200)
+    row = [l for l in txt.splitlines() if l.startswith("| a vs b")][0]
+    assert row.split("|")[2].strip().startswith("+40.0") and row.split("|")[3].strip().startswith("+80.0")
+    c = {"meta": dict(meta, seed=2), "configs": {}}
+    with pytest.raises(ValueError):
+        br.merge_synth([a, c])

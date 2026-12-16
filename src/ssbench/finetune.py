@@ -162,12 +162,16 @@ def freeze_batchnorm(model: torch.nn.Module) -> None:
             m.eval()
 
 
-def teacher_targets(teacher, A: torch.Tensor, max_kpts: int):
+def teacher_targets(teacher, A: torch.Tensor, max_kpts: int, point_model=None):
     """Teacher outputs on A: keypoints (normalised) and scores sorted by score, the score map, and the descriptors of the
-    top `max_kpts` keypoints."""
+    top `max_kpts` keypoints. With `point_model`, the keypoints come from that model's detector instead of the teacher's (the
+    detector the descriptor will be deployed with), and the teacher describes them."""
     with torch.no_grad():
         fm, sm = teacher.extract_dense_map(A)
-        kps, scs, _ = teacher.dkd(sm)
+        if point_model is not None:
+            kps, scs, _ = point_model.dkd(point_model.extract_dense_map(A)[1])
+        else:
+            kps, scs, _ = teacher.dkd(sm)
         order = [s.argsort(descending=True) for s in scs]
         kps, scs = [k[o] for k, o in zip(kps, order)], [s[o] for s, o in zip(scs, order)]
         descs, _ = teacher.desc_head(fm, [k[:max_kpts] for k in kps])
@@ -182,15 +186,18 @@ def usable(pts: np.ndarray, valid: np.ndarray, size: int, margin: int = 3) -> np
 
 
 def training_step(student, teacher, items, size: int, max_kpts: int = 256, w_score: float = 5.0, w_cos: float = 1.0,
-                  w_anchor: float = 1.0, anchor_n: int = 2, temperature: float = 0.1, min_kpts: int = 4):
+                  w_anchor: float = 1.0, anchor_n: int = 2, temperature: float = 0.1, min_kpts: int = 4, point_model=None,
+                  desc_only: bool = False):
     """One optimisation step on a list of pairs from make_training_pair. Returns (loss tensor, dict of floats).
 
     Terms: InfoNCE and cosine between the student's descriptors on B and the teacher's descriptors on A at corresponding
     points; score-map L1 on B against the teacher's score map warped to B (with full-height peaks at the warped keypoints);
-    and an anchor that keeps the student equal to the teacher on the upright images A (first `anchor_n` items)."""
+    and an anchor that keeps the student equal to the teacher on the upright images A (first `anchor_n` items).
+    desc_only: train the descriptor only (no score-map terms). Meant for use with `point_model` = the frozen detector the
+    descriptor will be paired with at test time (features.HybridAlikedExtractor), so the detector is never changed."""
     A = torch.from_numpy(np.stack([it["A"] for it in items])).permute(0, 3, 1, 2).contiguous()
     B = torch.from_numpy(np.stack([it["B"] for it in items])).permute(0, 3, 1, 2).contiguous()
-    kps_n, scs, descs_T, sm_T = teacher_targets(teacher, A, max_kpts)
+    kps_n, scs, descs_T, sm_T = teacher_targets(teacher, A, max_kpts, point_model)
     fm_B, sm_B = student.extract_dense_map(B)
 
     kps_B, keep, targets = [], [], []
@@ -204,7 +211,7 @@ def training_step(student, teacher, items, size: int, max_kpts: int = 256, w_sco
         keep.append(torch.from_numpy(k))
         kps_B.append(px_to_norm(torch.from_numpy(pts[:max_kpts][k]).float(), size))
     valid = torch.from_numpy(np.stack([it["valid"] for it in items])).float()[:, None]
-    loss_score = score_loss(sm_B, torch.from_numpy(np.stack(targets))[:, None], valid)
+    loss_score = sm_B.sum() * 0.0 if desc_only else score_loss(sm_B, torch.from_numpy(np.stack(targets))[:, None], valid)
 
     # descriptors at the warped points; pairs with too few points get a dummy point whose output is dropped
     has = [len(k) >= min_kpts for k in kps_B]
@@ -225,7 +232,7 @@ def training_step(student, teacher, items, size: int, max_kpts: int = 256, w_sco
         fm_A, sm_A = student.extract_dense_map(A[:n])
         dA, _ = student.desc_head(fm_A, [k[:max_kpts] for k in kps_n[:n]])
         a_cos = torch.cat([1.0 - (d * t).sum(dim=1) for d, t in zip(dA, descs_T[:n])]).mean()
-        a_score = score_loss(sm_A, sm_T[:n], torch.ones_like(sm_T[:n]))
+        a_score = sm_A.sum() * 0.0 if desc_only else score_loss(sm_A, sm_T[:n], torch.ones_like(sm_T[:n]))
         loss = loss + w_anchor * (a_cos + a_score)
         info.update(anchor_cos=float(a_cos.detach()), anchor_score=float(a_score.detach()))
     info["loss"] = float(loss.detach())
@@ -233,9 +240,10 @@ def training_step(student, teacher, items, size: int, max_kpts: int = 256, w_sco
 
 
 @torch.no_grad()
-def validate(model, items, size: int, ratio: float = 0.9, px: float = 3.0):
+def validate(model, items, size: int, ratio: float = 0.9, px: float = 3.0, point_model=None):
     """End-to-end check on fixed pairs: detect and describe both views with `model`, match (mutual NN + ratio test)
-    and count matches within `px` pixels of the ground-truth map. Returns overall and per-angle-bucket numbers."""
+    and count matches within `px` pixels of the ground-truth map. Returns overall and per-angle-bucket numbers.
+    With `point_model`, keypoints come from that model's detector and `model` only describes them (the deployed hybrid)."""
     from .matching import match_ratio_mnn
 
     model.eval()
@@ -244,8 +252,14 @@ def validate(model, items, size: int, ratio: float = 0.9, px: float = 3.0):
         views = []
         for key in ("A", "B"):
             x = torch.from_numpy(it[key]).permute(2, 0, 1)[None]
-            o = model(x, image_size=torch.tensor([[size, size]]))[0]
-            views.append((o.keypoints.numpy(), o.descriptors.numpy()))
+            if point_model is None:
+                o = model(x, image_size=torch.tensor([[size, size]]))[0]
+                views.append((o.keypoints.numpy(), o.descriptors.numpy()))
+            else:
+                with torch.no_grad():
+                    kp = point_model(x, image_size=torch.tensor([[size, size]]))[0].keypoints
+                    d, _ = model.desc_head(model.extract_dense_map(x)[0], [px_to_norm(kp, size)])
+                views.append((kp.numpy(), d[0].numpy()))
         (k0, d0), (k1, d1) = views
         if len(k0) < 2 or len(k1) < 2:
             rows.append((abs(it["angle"]), it["scale"], 0, 0, min(len(k0), len(k1))))
@@ -303,6 +317,8 @@ def main():
     ap.add_argument("--w-score", type=float, default=5.0)
     ap.add_argument("--anchor-n", type=int, default=2)
     ap.add_argument("--threads", type=int, default=0)
+    ap.add_argument("--points-from", default=None, help="kornia ALIKED weights whose detector picks the training points (e.g. aliked-n16rot)")
+    ap.add_argument("--desc-only", action="store_true", help="train the descriptor only; deploy with the --points-from detector")
     ap.add_argument("--resume", action="store_true")
     args = ap.parse_args()
     if args.threads:
@@ -320,6 +336,13 @@ def main():
     val_items = PairSampler(val_paths, args.size, seed=12345, **hkw).batch(0, args.val_pairs)
 
     student, teacher = build_models(args.init, args.teacher)
+    point_model = None
+    if args.points_from:
+        from kornia.feature import ALIKED
+
+        point_model = ALIKED.from_pretrained(args.points_from).eval()
+        for p_ in point_model.parameters():
+            p_.requires_grad_(False)
     freeze_batchnorm(student.train())
     opt = torch.optim.AdamW([p for p in student.parameters() if p.requires_grad], lr=args.lr, weight_decay=0.0)
     state_path, step, log = out / f"{args.tag}_state.pt", 0, []
@@ -328,9 +351,9 @@ def main():
         student.load_state_dict(st["model"]); opt.load_state_dict(st["opt"]); step, log = st["step"], st["log"]
         print(f"resumed at step {step}", flush=True)
     if step == 0:
-        base = validate(teacher, val_items, args.size)
+        base = validate(teacher, val_items, args.size, point_model=point_model)
         print("teacher on validation pairs:", json.dumps(base), flush=True)
-        init_val = validate(student, val_items, args.size)
+        init_val = validate(student, val_items, args.size, point_model=point_model)
         print("initial student on validation pairs:", json.dumps(init_val), flush=True)
         log.append({"step": 0, "val_teacher": base, "val": init_val})
 
@@ -341,7 +364,7 @@ def main():
             g["lr"] = lr
         student.train(); freeze_batchnorm(student)
         loss, info = training_step(student, teacher, sampler.batch(step, args.batch), args.size, w_score=args.w_score,
-                                 anchor_n=args.anchor_n)
+                                 anchor_n=args.anchor_n, point_model=point_model, desc_only=args.desc_only)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(student.parameters(), 1.0)
@@ -355,7 +378,7 @@ def main():
             log.append({"step": step, "train": {k: float(np.nanmean(v)) for k, v in acc.items()}})
             acc = {}
         if step % args.val_every == 0 or step == args.steps:
-            v = validate(student, val_items, args.size)
+            v = validate(student, val_items, args.size, point_model=point_model)
             print("validation:", json.dumps(v), flush=True)
             log.append({"step": step, "val": v})
         if step % args.ckpt_every == 0 or step == args.steps:

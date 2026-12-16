@@ -82,3 +82,30 @@ def test_describe_at_reproduces_the_models_own_descriptors_and_hybrid_of_one_mod
     assert np.allclose(ext.describe_at(img, f.keypoints), f.descriptors, atol=1e-4)
     h = get_extractor("alikedhyb_aliked__aliked", 256).extract(img)
     assert np.allclose(h.keypoints, f.keypoints) and np.allclose(h.descriptors, f.descriptors, atol=1e-4)
+
+
+def test_pyramid_budget_is_proportional_to_area():
+    from ssbench.features import pyramid_budget
+
+    b = pyramid_budget(1000, (1.0, 0.5))
+    assert b == [800, 200]
+
+
+def test_multiscale_maps_keypoints_back_to_the_full_image():
+    from ssbench.features import MultiScaleExtractor
+
+    class Grid:
+        max_kpts = 100
+
+        def extract(self, rgb):  # a keypoint at every 16th pixel centre of whatever image it gets, with its pixel value as descriptor
+            h, w = rgb.shape[:2]
+            ys, xs = np.mgrid[8:h:16, 8:w:16]
+            kp = np.stack([xs.ravel(), ys.ravel()], 1).astype(np.float32)[: self.max_kpts]
+            return Features(kp, rgb[kp[:, 1].astype(int), kp[:, 0].astype(int), :1].astype(np.float32), np.ones(len(kp), np.float32), (w, h))
+
+    img = np.zeros((128, 192, 3), np.uint8)
+    img[:, :, 0] = np.arange(192)[None, :]  # value = x coordinate
+    f = MultiScaleExtractor(Grid(), levels=(1.0, 0.5), name="ms").extract(img)
+    assert f.image_size == (192, 128) and len(f) > 0
+    assert np.all(np.abs(f.descriptors[:, 0] - f.keypoints[:, 0]) <= 1.5)  # each keypoint lands where its content is
+    assert Grid.max_kpts == 100  # the base budget is restored

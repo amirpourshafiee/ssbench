@@ -65,7 +65,7 @@ def modes_for(ext_name: str):
     return ("plain",) if ext_name in INVARIANT else ("upright", "plain", "tta4")
 
 
-OPTIONAL_MODES = ("steer",)  # run only when asked for: needs a fitted steerer file for the extractor
+OPTIONAL_MODES = ("steer", "steer2")  # run only when asked for: needs a fitted steerer file for the extractor
 
 
 def select_modes(ext_name: str, requested=None):
@@ -101,6 +101,16 @@ def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None
 
             plain = cache.setdefault("plain", extract_variants(ext, img1, theta or 0.0, 1))
             variants = cache.setdefault("steer", steered_variants(plain[0], load_for(ext_name)))
+        elif mode == "steer2":  # steer only to choose the rotation, then describe the image once more at that rotation
+            from .steerer import load_for, steered_variants
+
+            plain = cache.setdefault("plain", extract_variants(ext, img1, theta or 0.0, 1))
+            if "steer2" not in cache:
+                cands = steered_variants(plain[0], load_for(ext_name))
+                _, chosen, _ = match_best_variant(f0, cands, matchers.get("ratio0.9", next(iter(matchers.values()))))
+                k = cands.index(chosen)
+                cache["steer2"] = (plain if k == 0 else extract_variants(ext, img1, (theta or 0.0) + 90.0 * k, 1), k)
+            variants, steer_k = cache["steer2"]
         elif mode == "upright":
             variants = cache.setdefault("up", extract_variants(ext, img1, 0.0, 1))
         elif mode == "plain":
@@ -113,6 +123,8 @@ def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None
             rec["n_matches"] = int(len(matches))
             if mode in ("tta4", "steer") and theta is not None:
                 rec["picked_correct"] = bool(variants.index(chosen) == correct_variant(theta))
+            if mode == "steer2" and theta is not None:
+                rec["picked_correct"] = bool(steer_k == correct_variant(theta))
             yield f"{ext_name}+{mname}+{mode}", rec
 
 
@@ -229,7 +241,7 @@ def summarize_megadepth(res, threshold=None) -> str:
         ci = bootstrap_auc(errs, n_boot=500)[5]
         pick = [r["picked_correct"] for r in recs if "picked_correct" in r]
         rows.append((cfg, auc, ci, np.mean([r["n_matches"] for r in recs]), np.mean(pick) if pick else None))
-    order = {"upright": 0, "plain": 1, "tta4": 2, "steer": 3}
+    order = {"upright": 0, "plain": 1, "tta4": 2, "steer": 3, "steer2": 4, "sim": 5}
     rows.sort(key=lambda r: (r[0].split("+")[0], r[0].split("+")[1], order[r[0].split("+")[2]]))
     lines = [f"MegaDepth-1500 subset, {res['meta']['n_pairs']} pairs, long side {res['meta']['max_side']}, {res['meta']['max_kpts']} keypoints, "
              f"MAGSAC++ inlier threshold {t:g} px for every row. Second image rotated by a random angle in [-180, 180] (plain, tta4) or not at all "
@@ -293,6 +305,46 @@ def run_synth(extractors, per_source, max_kpts, seed, out_path, categories=None,
     return res
 
 
+def merge_synth(results: list) -> dict:
+    """Combine synthetic results made on the same pairs (same seed and size); refuses anything else."""
+    if len(results) == 1:
+        return results[0]
+    out = {"meta": dict(results[0]["meta"]), "configs": {}}
+    ref = None
+    for r in results:
+        for k in ("seed", "per_source", "n_pairs"):
+            if r["meta"][k] != out["meta"][k]:
+                raise ValueError(f"synthetic results differ in {k}; they cannot be merged")
+        for recs in r["configs"].values():
+            sig = [(x["category"], x["source"]) for x in recs]
+            ref = ref or sig
+            if sig != ref:
+                raise ValueError("synthetic results are not on the same pairs in the same order")
+        out["configs"].update(r["configs"])
+    return out
+
+
+def compare_synth(res, comparisons, t=5.0, n_boot=4000, seed=0) -> str:
+    """Paired bootstrap of the success-rate difference A - B (points), overall and per category."""
+    cats = list(dict.fromkeys(r["category"] for recs in res["configs"].values() for r in recs))
+    rng = np.random.default_rng(seed)
+    lines = [f"Paired bootstrap of success-rate differences (points, corner error <= {t:g} px), {n_boot} resamples.", "",
+             "| comparison | overall | " + " | ".join(cats) + " |", "|---|---|" + "---|" * len(cats)]
+
+    def diff(x, y):
+        d = x - y
+        bs = d[rng.integers(0, len(d), (n_boot, len(d)))].mean(1)
+        return f"{100 * d.mean():+.1f} [{100 * np.percentile(bs, 2.5):+.1f}, {100 * np.percentile(bs, 97.5):+.1f}]"
+
+    for a, b in comparisons:
+        ra, rb = res["configs"][a], res["configs"][b]
+        x = np.array([r["err_magsac"] <= t for r in ra], float)
+        y = np.array([r["err_magsac"] <= t for r in rb], float)
+        cat = np.array([r["category"] for r in ra])
+        lines.append(f"| {a} vs {b} | {diff(x, y)} | " + " | ".join(diff(x[cat == c], y[cat == c]) for c in cats) + " |")
+    return "\n".join(lines)
+
+
 def summarize_synth(res, t=5.0) -> str:
     cats = list(dict.fromkeys(r["category"] for recs in res["configs"].values() for r in recs))
     lines = [f"Synthetic pairs ({res['meta']['n_pairs']}): share of pairs with mean corner error <= {t:g} px (MAGSAC++, 3 px threshold).", "",
@@ -322,7 +374,7 @@ def main():
     m.add_argument("--max-side", type=int, default=640)
     m.add_argument("--max-kpts", type=int, default=2048)
     m.add_argument("--seed", type=int, default=0)
-    m.add_argument("--modes", nargs="+", default=None, choices=["upright", "plain", "tta4", "steer"], help="default: upright, plain, tta4")
+    m.add_argument("--modes", nargs="+", default=None, choices=["upright", "plain", "tta4", "steer", "steer2"], help="default: upright, plain, tta4")
     m.add_argument("--exclude-from", default=None, help="results file whose pairs must not be sampled again (the development pairs)")
     m.add_argument("--threshold", type=float, default=None, help="report at this threshold for every row (default: the best common one)")
     m.add_argument("--resume", action="store_true", help="continue an interrupted run from its --out file (same pairs, angles and settings only)")
@@ -336,6 +388,7 @@ def main():
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--categories", nargs="+", default=None)
     s.add_argument("--modes", nargs="+", default=None, choices=["plain", "tta4", "sim"], help="default: plain and tta4 (sim adds the joint rotation and scale search)")
+    s.add_argument("--compare", nargs=2, action="append", metavar=("A", "B"), default=[], help="paired bootstrap of A minus B; repeatable")
     s.add_argument("--out", default="results_rotated_synth.json")
     for q in (m, s):
         q.add_argument("--report", nargs="+", default=None, help="print the tables of existing results files (merged; same pairs only) and exit")
@@ -353,8 +406,10 @@ def main():
         if a.compare:
             print("\n" + compare_megadepth(res, a.compare, a.threshold))
     else:
-        res = json.load(open(a.report[0])) if a.report else run_synth(a.extractors, a.per_source, a.max_kpts, a.seed, a.out, a.categories, a.modes)
+        res = merge_synth([json.load(open(f)) for f in a.report]) if a.report else run_synth(a.extractors, a.per_source, a.max_kpts, a.seed, a.out, a.categories, a.modes)
         print(summarize_synth(res))
+        if a.compare:
+            print("\n" + compare_synth(res, a.compare))
 
 
 if __name__ == "__main__":
