@@ -7,6 +7,7 @@
 > - I fine-tuned ALIKED for rotation and scale twice on a CPU. Neither fine-tune beat the authors' own rotation-trained weights, and the second is no better than stock ALIKED plus the search. The best system found is the authors' rotation weights + rotation search + LightGlue. This is a benchmark and a negative result, not a new method.
 > - Diagnostics show why the fine-tunes failed: they improved the descriptor but made the detector much less rotation repeatable. The authors' detector with my descriptor ties the authors' model on real photos. A linear steerer (one network pass instead of four) is 4x faster but costs 9 to 22 AUC@5 points on real photos.
 > - Round four: training only the descriptor on the authors' frozen detector (v3) gives the best rotated real-photo score so far (54.4 AUC@5 vs 51.6), though within noise of the authors' model. Choosing the rotation with the steerer and then describing once more (steer2) matches the 4x search with LightGlue at half the network passes. An image pyramid fixes scale for the ratio-test matcher but not against SIFT.
+> - Round five: a training-free detector adding SIFT, SURF and ORB techniques (rotation pooling, scale-space extrema, sub-pixel, edge rejection, ANMS) to the aliked-n16rot score map improves repeatability but lowers real-photo pose accuracy by 5 to 7 AUC@5 points, not separable. The stock detector stays.
 > - Caveats: the rotated real-photo evidence is 60 + 60 pairs from two MegaDepth scenes with one run per model; the Mac script was never run on a Mac; the sections below say what each number does and does not show.
 
 ### The rotation results in three pictures
@@ -488,6 +489,68 @@ Consistent with round two, the remaining failures are large zoom-ins, where the 
 - Multi-scale detection is worth it only with the ratio-test matcher. Against SIFT on large zoom it is not enough.
 - Limits: one training run for v3, 60 real pairs from two scenes, 40 synthetic scale pairs, and the scale-only synthetic re-run (rotation, viewpoint and illumination were not re-run for these models).
 
+## Round five: Ziggurat, a classical-technique detector on top of the aliked-n16rot score map (negative result)
+
+Question: can the authors' rotation-trained detector be improved without training, by borrowing techniques from SIFT, SURF, KAZE and ORB?
+`detector.py` builds keypoints from the aliked-n16rot score map, with each technique as a switch. Extractor names are `alikedzig_<preset>__<descriptor>`.
+
+| switch | technique and source |
+|---|---|
+| c4 | rotation pooling: the score map is averaged over the image rotated by 0, 90, 180 and 270 degrees (exactly equivariant to 90-degree turns) |
+| pyr / ss | an image pyramid (SIFT/SURF octaves); `ss` keeps only candidates that beat a 3x3 window on the neighbouring pyramid levels (the Difference-of-Gaussians extremum test in x, y and scale), and describes each point at its own level |
+| sub | SIFT's quadratic sub-pixel refinement |
+| edge | SIFT's Hessian edge rejection (curvature ratio r = 10) |
+| anms | ORB-style spatial spread: adaptive non-maximal suppression |
+
+RANSAC and MAGSAC++ are geometry estimators, not detector techniques; MAGSAC++ stays the estimator after matching. KAZE's nonlinear diffusion was not implemented, because it is too slow for this CPU budget.
+All rows use the v3 descriptor, so only the detector changes. The baseline is the stock aliked-n16rot detector with the v3 descriptor (54.4 AUC@5 on the fresh rotated pairs, round four).
+
+**Ablation on the diagnostics.** 20 held-out COCO crops and 20 MegaDepth development images; 3 px tolerance; mean %. Full tables: `results/diagnose_ziggurat_report.md`.
+
+| MegaDepth images | repeatability, rot 15-60 | repeatability, zoom-out | repeatability, zoom-in | matching score, rot 15-60 | matching score, zoom-out | matching score, zoom-in |
+|---|---|---|---|---|---|---|
+| stock detector (v3 hybrid) | 79.8 | 84.1 | 78.9 | 73.1 | 66.4 | 72.1 |
+| base (my re-implementation, whole-pixel positions) | 79.5 | 84.3 | 78.9 | 72.7 | 66.5 | 71.5 |
+| sub / edge / anms / classic (all three) | within 2 points of base | | | | | |
+| pyr (plain pyramid) | 53.0 | 57.2 | 66.2 | 55.8 | 55.1 | 61.1 |
+| ss (scale-space selection) | 72.7 | 82.5 | 78.3 | 63.7 | 67.2 | 67.6 |
+| c4 (rotation pooling) | **90.2** | 88.7 | 71.9 | **82.4** | 71.5 | 67.2 |
+| full (all switches) | 87.0 | **89.1** | **81.6** | 75.5 | **75.9** | **73.5** |
+
+On these measurements, rotation pooling and the full combination look like clear detector improvements.
+COCO crops show the same pattern; rotation pooling raises repeatability at 90 to 180 degrees from 70% to 98%.
+I fixed `c4` and `full` as the two candidates before the fresh-pair runs.
+
+**Fresh rotated MegaDepth pairs** (60 pairs, rotation search, MAGSAC++ 0.25 px; `results/rot_md_fresh_ziggurat_report.md`):
+
+| detector | LightGlue AUC@5 | vs stock detector | ratio test AUC@5 | vs stock detector |
+|---|---|---|---|---|
+| stock aliked-n16rot | **54.4** | | **42.9** | |
+| c4 | 47.5 | -6.9 [-15.0, +1.5] | 39.3 | -3.6 [-10.1, +3.5] |
+| c4sub (added afterwards, see below) | 49.4 | -5.0 [-12.4, +1.9] | 41.8 | -1.1 [-7.3, +5.5] |
+| full | 47.8 | -6.6 [-15.6, +2.4] | 39.6 | -3.3 [-11.9, +5.0] |
+
+**Synthetic scale pairs** (40 pairs, success %; `results/rot_synth_scale_zig_report.md`): stock detector 52 (LightGlue) / 42 (ratio test).
+`full` scored 55 / 60: +2.5 [-5.0, +10.0] with LightGlue and +17.5 [+7.5, +30.0] with the ratio test. `c4` scored 50 / 42 and `c4sub` 55 / 42.
+SIFT scored 88, so `full` is still 32.5 points behind (-32.5 [-47.5, -17.5]). Stock ALIKED on a plain pyramid (round four) scored 68.
+
+**Why the diagnostic gains did not carry over.** The first `c4` result prompted a localisation check on 10 MegaDepth development images.
+I measured the error of mutually-nearest repeated keypoints after an exact sub-pixel shift. My `base` and `c4` presets keep whole-pixel positions,
+with a median error of 0.69 px and 49% under 0.5 px. Adding SIFT's quadratic refinement (`sub`) cuts this to 0.20 px with 94% under 0.5 px.
+The stock detector refines its peaks too, and the pose metric at 0.25 px punishes whole-pixel positions, while the 3 px diagnostics cannot see the difference.
+`c4sub` (rotation pooling plus sub-pixel refinement) was therefore added **after** seeing the `c4` fresh-pair result. It recovers part of the gap but is still below the stock detector.
+It also finds fewer LightGlue matches (294 against 346), as `c4` (292) and `full` (286) do. My best guess, untested, is that LightGlue's learned weights and the
+stock detector's keypoint statistics fit each other, and a different keypoint distribution costs more than the better repeatability gains.
+
+**What round five says, frankly.**
+- The classical additions improve what the diagnostics measure: repeatability and 3 px matching score, especially rotation pooling under rotation.
+  They do not improve pose accuracy on real photos. All three variants are 5 to 7 AUC@5 points below the stock detector, though none is separable on 60 pairs.
+- The one robust gain is `full` with the ratio-test matcher on synthetic scale pairs (+17.5, separable). That repeats round four's finding that a pyramid helps the ratio test on scale.
+- Sub-pixel refinement, edge rejection and ANMS do nothing measurable on their own beyond what the stock detector already does.
+- Lesson for the benchmark: detector diagnostics at 3 px are not a proxy for pose accuracy at sub-pixel thresholds. Tune detectors on pose, or at least on
+  sub-pixel localisation error.
+- Keep the stock aliked-n16rot detector. The descriptor (v3), steer2 and LightGlue are where the gains were.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -561,4 +624,8 @@ PYTHONPATH=src python -m ssbench.steerer time --extractor aliked_rot --images <a
 PYTHONPATH=src python -m ssbench.finetune --images <coco_dir> --out ckpt --tag rot5 --steps 1000 --batch 4 --lr 5e-5 --threads 2 --val-every 250 --ckpt-every 50 --scale-min 0.8 --scale-max 1.25 --wide-scale-min 0.5 --wide-scale-max 2.0 --wide-prob 0.6 --seed 2 --init aliked-n16rot --teacher aliked-n16 --points-from aliked-n16rot --desc-only
 SSBENCH_CKPT_DIR=checkpoints PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors alikedhyb_aliked_rot__alikedft_aliked_rot5 --modes tta4 steer2 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_v3.json
 SSBENCH_CKPT_DIR=checkpoints PYTHONPATH=src python -m ssbench.bench_rotated synth --extractors sift aliked aliked_rot alikedms_aliked alikedms_aliked_rot --categories scale --per-source 8 --seed 1 --modes plain tta4 --out results/rot_synth_scale_multiscale.json
+# round five: Ziggurat detector ablation and fresh-pair test
+PYTHONPATH=src python -m ssbench.diagnose --coco <coco_dir> --megadepth <dir> --names-from results/rot_md_dev.json --n-images 20 --no-desc --extractors alikedhyb_aliked_rot__alikedft_rot5 alikedzig_base__alikedft_rot5 alikedzig_c4__alikedft_rot5 alikedzig_full__alikedft_rot5 --out results/diagnose_ziggurat.json
+python scripts/summarize_detector_ablation.py results/diagnose_ziggurat.json
+SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors alikedzig_full__alikedft_rot5 --modes tta4 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_zig_full.json
 ```

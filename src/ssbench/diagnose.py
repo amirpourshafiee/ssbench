@@ -93,16 +93,31 @@ def matching_score(fA, fB, M, size, eps=3.0) -> float:
     return float(min(len(unique_points(kA[err < eps])), n) / n)  # a position counts once, however many orientations it carries
 
 
+def localisation_errors(ext, images, M, size, eps=3.0) -> np.ndarray:
+    """Distances (px) between mutually nearest repeated keypoints after mapping by M, for errors under eps. A pose metric at sub-pixel
+    thresholds depends on these; repeatability at eps = 3 px does not see them (round five of the README)."""
+    out = []
+    for A in images:
+        B = cv2.warpAffine(A, M, (size, size), flags=cv2.INTER_LINEAR)
+        kA, kB = ext.extract(A).keypoints, ext.extract(B).keypoints
+        a, b = visible_in_both(kA, kB, M, size)
+        D = np.linalg.norm(apply(M, kA[a])[:, None] - kB[b][None], axis=2)
+        m = mutual_nn(D)
+        d = D[m[:, 0], m[:, 1]] if len(m) else np.zeros(0)
+        out.append(d[d < eps])
+    return np.concatenate(out) if out else np.zeros(0)
+
+
 def transforms():
     return [("rot", a, 1.0) for a in ROTATIONS] + [("scale", 0, s) for s in SCALES]
 
 
-def diagnose_image(A, exts, ref, size, steerers=None):
+def diagnose_image(A, exts, ref, size, steerers=None, desc_test=True):
     """All metrics for one source image. exts: {name: extractor}; ref: the extractor whose detections are the fixed points."""
     out = {}
     fA = {n: e.extract(A) for n, e in exts.items()}
     P = ref.extract(A).keypoints[:512]
-    dA_fixed = {n: e.describe_at(A, P) for n, e in exts.items() if hasattr(e, "describe_at")}
+    dA_fixed = {n: e.describe_at(A, P) for n, e in exts.items() if desc_test and hasattr(e, "describe_at")}
     for kind, ang, sc in transforms():
         M = similarity(size, ang, sc)
         B = cv2.warpAffine(A, M, (size, size), flags=cv2.INTER_AREA if sc < 1 else cv2.INTER_LINEAR, borderValue=0)
@@ -193,6 +208,7 @@ def main():
     ap.add_argument("--extractors", nargs="+", required=False, default=["sift", "aliked", "aliked_rot", "alikedft_rot3", "alikedft_rot4"])
     ap.add_argument("--steer", nargs="*", default=[], help="extractors to run the steer-vs-search test for (needs fitted steerers)")
     ap.add_argument("--out", default="results/diagnose.json")
+    ap.add_argument("--no-desc", action="store_true", help="skip the descriptor-at-ground-truth-points test (detector ablations)")
     ap.add_argument("--report", default=None)
     a = ap.parse_args()
     if a.report:
@@ -219,7 +235,7 @@ def main():
     for src, paths in sources.items():
         per = []
         for i, p in enumerate(paths):
-            per.append(diagnose_image(square_crop(load_rgb(p), a.size), exts, ref, a.size, steerers))
+            per.append(diagnose_image(square_crop(load_rgb(p), a.size), exts, ref, a.size, steerers, not a.no_desc))
             print(f"  {src} {i + 1}/{len(paths)}  {time.perf_counter() - t0:.0f}s", flush=True)
         res["sources"][src] = merge(per)
         res["meta"]["n_images"][src] = len(paths)

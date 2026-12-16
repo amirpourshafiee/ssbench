@@ -63,3 +63,28 @@ def test_duplicate_positions_count_once():
     d = np.eye(len(dup), dtype=np.float32)
     fA = Features(dup, d, np.ones(len(dup)), (size, size))
     assert dg.matching_score(fA, Features(dup, d, np.ones(len(dup)), (size, size)), M, size) == 1.0
+
+
+def test_localisation_errors_are_zero_for_an_exact_detector_and_half_a_pixel_for_a_rounding_one():
+    import cv2
+
+    size = 64
+    M = np.array([[1, 0, 0.5], [0, 1, 0.0]])  # half-pixel shift
+    img = np.zeros((size, size, 3), np.uint8)
+
+    class Exact:
+        def __init__(self):
+            self.n = 0
+
+        def extract(self, im):  # the same grid, shifted by the true motion on the second call
+            self.n += 1
+            k = _grid(6, size)
+            return Features(k if self.n % 2 else dg.apply(M, k), np.zeros((len(k), 2)), np.ones(len(k)), (size, size))
+
+    class Rounding(Exact):
+        def extract(self, im):
+            f = super().extract(im)
+            return Features(np.floor(f.keypoints), f.descriptors, f.scores, f.image_size)
+
+    assert np.allclose(dg.localisation_errors(Exact(), [img], M, size), 0)
+    assert np.allclose(dg.localisation_errors(Rounding(), [img], M, size), 0.5)

@@ -277,6 +277,10 @@ def get_extractor(name: str, max_kpts: int = 2048):
         return AlikedExtractor(max_kpts)
     if name == "aliked_rot":  # the ALIKED authors' rotation-augmented weights
         return AlikedExtractor(max_kpts, model_name="aliked-n16rot", name=name)
+    if name.startswith("alikedzig_"):  # alikedzig_<preset>__<descriptor>: the Ziggurat detector (detector.py)
+        from .detector import build
+
+        return build(name, max_kpts)
     if name.startswith("alikedms_"):  # alikedms_<ALIKED-family name>: the same model on an image pyramid
         return MultiScaleExtractor(get_extractor(name[len("alikedms_"):], max_kpts), name=name)
     if name.startswith("alikedhyb_"):  # alikedhyb_<detector name>__<descriptor name>, both ALIKED-family names
