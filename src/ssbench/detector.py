@@ -5,7 +5,7 @@ rotation-trained aliked-n16rot), with classical techniques added one switch at a
               rotated back and averaged, so the detector responds identically to an image and its 90-degree rotations.
               SIFT gets rotation invariance from an orientation-normalised descriptor; here the detector itself is pooled
               over the rotation group.
-    pyramid   Scale space. The score map is computed on a pyramid (shrink factors `levels`), as SIFT and SURF do with their
+    pyramid   Scale space. The score map is computed on a pyramid (shrink factors `levels`), as SIFT does with its
               octaves. With `scale_select`, a candidate is kept only if its score is at least the best score in a 3x3 window
               of the neighbouring pyramid levels at the same image position: the Difference-of-Gaussians idea of keeping
               extrema in (x, y, scale), applied to a learned response. Each kept keypoint is described at its own level.

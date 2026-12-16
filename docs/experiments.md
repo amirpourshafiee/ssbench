@@ -9,7 +9,7 @@ This is the full record behind the [front-page README](../README.md): methods, e
 > - I fine-tuned ALIKED for rotation and scale twice on a CPU. Neither fine-tune beat the authors' own rotation-trained weights, and the second is no better than stock ALIKED plus the search. The best system found is the authors' rotation weights + rotation search + LightGlue. This is a benchmark and a negative result, not a new method.
 > - Diagnostics show why the fine-tunes failed: they improved the descriptor but made the detector much less rotation repeatable. The authors' detector with my descriptor ties the authors' model on real photos. A linear steerer (one network pass instead of four) is 4x faster but costs 9 to 22 AUC@5 points on real photos.
 > - Round four: training only the descriptor on the authors' frozen detector (v3) gives the best rotated real-photo score so far (54.4 AUC@5 vs 51.6), though within noise of the authors' model. Choosing the rotation with the steerer and then describing once more (steer2) matches the 4x search with LightGlue at half the network passes. An image pyramid fixes scale for the ratio-test matcher but not against SIFT.
-> - Round five: a training-free detector adding SIFT, SURF and ORB techniques (rotation pooling, scale-space extrema, sub-pixel, edge rejection, ANMS) to the aliked-n16rot score map improves repeatability but lowers real-photo pose accuracy by 5 to 7 AUC@5 points, not separable. The stock detector stays.
+> - Round five: a training-free detector adding classical techniques from SIFT and ORB (rotation pooling, scale-space extrema, sub-pixel, edge rejection, ANMS) to the aliked-n16rot score map improves repeatability but lowers real-photo pose accuracy by 5 to 7 AUC@5 points, not separable. The stock detector stays.
 > - Round six: refining matched keypoints by patch correlation after matching looked promising on development pairs (+4.6 and +9.9) but did nothing on fresh pairs (-3.7 to +1.7, none separable).
 > - Caveats: the rotated real-photo evidence is 60 + 60 pairs from two MegaDepth scenes with one run per model; the Mac script was never run on a Mac; the sections below say what each number does and does not show.
 
@@ -494,13 +494,13 @@ Consistent with round two, the remaining failures are large zoom-ins, where the 
 
 ## Round five: Ziggurat, a classical-technique detector on top of the aliked-n16rot score map (negative result)
 
-Question: can the authors' rotation-trained detector be improved without training, by borrowing techniques from SIFT, SURF, KAZE and ORB?
+Question: can the authors' rotation-trained detector be improved without training, by borrowing classical techniques from SIFT and ORB?
 `detector.py` builds keypoints from the aliked-n16rot score map, with each technique as a switch. Extractor names are `alikedzig_<preset>__<descriptor>`.
 
 | switch | technique and source |
 |---|---|
 | c4 | rotation pooling: the score map is averaged over the image rotated by 0, 90, 180 and 270 degrees (exactly equivariant to 90-degree turns) |
-| pyr / ss | an image pyramid (SIFT/SURF octaves); `ss` keeps only candidates that beat a 3x3 window on the neighbouring pyramid levels (the Difference-of-Gaussians extremum test in x, y and scale), and describes each point at its own level |
+| pyr / ss | an image pyramid (scale-space octaves, as in SIFT); `ss` keeps only candidates that beat a 3x3 window on the neighbouring pyramid levels (the Difference-of-Gaussians extremum test in x, y and scale), and describes each point at its own level |
 | sub | SIFT's quadratic sub-pixel refinement |
 | edge | SIFT's Hessian edge rejection (curvature ratio r = 10) |
 | anms | ORB-style spatial spread: adaptive non-maximal suppression |

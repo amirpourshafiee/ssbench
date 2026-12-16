@@ -36,7 +36,7 @@ The failures are large zoom-ins, where the zoomed image has little detail left.
 | fine-tuning the full ALIKED model for rotation (v1, v2) | below the authors' weights; diagnostics show the detector lost rotation repeatability |
 | replacing the 4x search by a linear steerer alone | 9 to 22 AUC@5 points worse than the search |
 | image-pyramid detection | helps the ratio test on zoom, nothing with LightGlue, still far behind SIFT |
-| "Ziggurat": SIFT/SURF/ORB techniques on the learned score map (rotation pooling, scale-space extrema, sub-pixel fit, edge rejection, ANMS) | better repeatability, 5 to 7 points lower pose accuracy |
+| "Ziggurat": classical techniques (from SIFT and ORB) on the learned score map (rotation pooling, scale-space extrema, sub-pixel fit, edge rejection, ANMS) | better repeatability, 5 to 7 points lower pose accuracy |
 | post-match sub-pixel refinement by patch correlation | +5 to +10 on development pairs, nothing on fresh pairs |
 
 ## Quick start
