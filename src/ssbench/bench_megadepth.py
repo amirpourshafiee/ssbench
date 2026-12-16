@@ -13,6 +13,7 @@ import argparse
 import ctypes
 import gc
 import json
+import os
 import time
 from pathlib import Path
 
@@ -239,7 +240,7 @@ def summarize(results, estimator="magsac") -> str:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="/home/claude/data/mdl1500/extract/megadepth1500")
+    ap.add_argument("--root", default=os.environ.get("MEGADEPTH_ROOT"), help="extracted MegaDepth-1500 test set (or set MEGADEPTH_ROOT)")
     ap.add_argument("--extractors", nargs="+", default=["sift", "rootsift", "disk", "aliked"])
     ap.add_argument("--configs", nargs="+", default=None, help="e.g. sift+ratio0.8 rootsift+lightglue (overrides --extractors)")
     ap.add_argument("--n-pairs", type=int, default=150, help="0 means all pairs")
@@ -256,6 +257,8 @@ def main():
     ap.add_argument("--report", default=None)
     ap.add_argument("--extract-only", action="store_true", help="only fill the feature cache for --extractors, then exit")
     args = ap.parse_args()
+    if not args.report and not args.root:
+        ap.error("--root (or the MEGADEPTH_ROOT environment variable) is required unless --report is given")
     if args.extract_only:
         n = extract_only(args.root, args.extractors, args.n_pairs or None, args.max_side, args.max_kpts, args.seed, args.cache_dir)
         print(f"extracted {n} new images")

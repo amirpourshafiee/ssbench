@@ -34,7 +34,7 @@ from .matching import LightGlueMatcher, lightglue_family, match_ratio_mnn
 from .metrics import bootstrap_auc, pose_auc
 from .rotation_tta import extract_variants, match_best_variant, search_pair
 
-THRESHOLDS_PX = (0.5, 1.0, 2.0)
+THRESHOLDS_PX = (0.125, 0.25, 0.5, 1.0, 2.0)  # MAGSAC++ inlier thresholds in pixels (of the resized image)
 INVARIANT = ("sift", "rootsift")
 SIM_SCALES = (1.0, 0.71, 0.5, 0.35, 0.25)  # shrink factors tried on either image; 2 to 4x zooms need 0.5 to 0.25
 
@@ -108,18 +108,57 @@ def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None
 # ----------------------------------------------------------------------------- MegaDepth
 
 
-def run_megadepth(root, extractors, n_pairs, max_side, max_kpts, seed, out_path, modes=None):
+def used_pair_names(results_path):
+    """The (name0, name1) pairs a results file was run on, so a later evaluation can leave them out."""
+    return {tuple(n) for n in json.load(open(results_path))["meta"]["names"]}
+
+
+def sample_pairs(all_pairs, n_pairs, seed, exclude=None):
+    """A reproducible sample that never contains a pair of `exclude` (the pairs used to choose settings)."""
+    keep = [p for p in all_pairs if (p.name0, p.name1) not in (exclude or set())]
+    return subsample(keep, n_pairs, seed)
+
+
+def resume_state(out_path, names, extractors):
+    """(partial results, number of pairs already done) from an interrupted run, or (None, 0). Refuses a file from a different run:
+    the pair list and the extractors must match, otherwise appending would silently mix two experiments."""
+    f = Path(out_path)
+    if not f.exists():
+        return None, 0
+    res = json.load(open(f))
+    if [list(n) for n in res["meta"]["names"]] != [list(n) for n in names]:
+        raise ValueError(f"{out_path} was made on a different list of pairs; delete it or use another --out")
+    seen = {c.split("+")[0] for c in res["configs"]}
+    if not seen <= set(extractors):
+        raise ValueError(f"{out_path} holds extractors {sorted(seen - set(extractors))} that this run does not")
+    done = min((len(v) for v in res["configs"].values()), default=0)
+    for c, v in res["configs"].items():  # a pair interrupted halfway leaves some configs one record longer: cut back to the common length
+        del v[done:]
+    return res, done
+
+
+def run_megadepth(root, extractors, n_pairs, max_side, max_kpts, seed, out_path, modes=None, exclude=None, resume=False):
     root = Path(root)
-    pairs = subsample(load_pairs(find_pairs_file(root)), n_pairs, seed)
+    pairs = sample_pairs(load_pairs(find_pairs_file(root)), n_pairs, seed, exclude)
     exts = {e: get_extractor(e, max_kpts) for e in extractors}
     lg_cache = {}
     matchers = {e: matcher_table(e, lg_cache) for e in extractors}
     thetas = [float(np.random.default_rng([seed, 99, i]).uniform(-180, 180)) for i in range(len(pairs))]
     res = {"meta": {"n_pairs": len(pairs), "max_side": max_side, "max_kpts": max_kpts, "seed": seed, "thresholds_px": list(THRESHOLDS_PX),
                     "thetas": thetas, "names": [[p.name0, p.name1] for p in pairs]}, "configs": {}}
+    n_done = 0
+    if resume:
+        old, n_done = resume_state(out_path, res["meta"]["names"], extractors)
+        if old is not None:
+            if old["meta"]["thetas"] != thetas or old["meta"]["max_side"] != max_side or old["meta"]["max_kpts"] != max_kpts:
+                raise ValueError("the interrupted run used other settings (rotation angles, size or keypoint count); cannot resume")
+            res = old
+            print(f"resuming after {n_done} of {len(pairs)} pairs", flush=True)
     feat_cache = {}
     t0 = time.perf_counter()
     for i, (p, theta) in enumerate(zip(pairs, thetas)):
+        if i < n_done:
+            continue
         img0, s0 = load_image(root / "images" / p.name0, max_side)
         img1, s1 = load_image(root / "images" / p.name1, max_side)
         K0, K1 = scale_intrinsics(p.K0, s0), scale_intrinsics(p.K1, s1)
@@ -143,27 +182,57 @@ def run_megadepth(root, extractors, n_pairs, max_side, max_kpts, seed, out_path,
     return res
 
 
-def summarize_megadepth(res) -> str:
+def _errs(recs, t):
+    return [r["err"][str(t)] for r in recs]
+
+
+def pick_common_threshold(res) -> float:
+    """The one threshold that maximises the mean AUC@5 over all rows. Choose it on the development pairs, then apply it to others."""
+    ts = res["meta"]["thresholds_px"]
+    means = [np.mean([pose_auc(_errs(recs, t))[0] for recs in res["configs"].values()]) for t in ts]
+    return float(ts[int(np.argmax(means))])
+
+
+def summarize_megadepth(res, threshold=None) -> str:
+    """One row per config at a single threshold shared by every row (`threshold`, default: the common best on these pairs)."""
+    t = pick_common_threshold(res) if threshold is None else float(threshold)
     rows = []
     for cfg, recs in res["configs"].items():
-        best = None
-        for t in res["meta"]["thresholds_px"]:
-            errs = [r["err"][str(t)] for r in recs]
-            auc = pose_auc(errs)
-            if best is None or np.mean(auc) > np.mean(best[1]):
-                best = (t, auc, errs)
-        ci = bootstrap_auc(best[2], n_boot=500)[5]
+        errs = _errs(recs, t)
+        auc = pose_auc(errs)
+        ci = bootstrap_auc(errs, n_boot=500)[5]
         pick = [r["picked_correct"] for r in recs if "picked_correct" in r]
-        rows.append((cfg, best[0], best[1], ci, np.mean([r["n_matches"] for r in recs]), np.mean(pick) if pick else None))
+        rows.append((cfg, auc, ci, np.mean([r["n_matches"] for r in recs]), np.mean(pick) if pick else None))
     order = {"upright": 0, "plain": 1, "tta4": 2}
     rows.sort(key=lambda r: (r[0].split("+")[0], r[0].split("+")[1], order[r[0].split("+")[2]]))
-    lines = [f"MegaDepth-1500 subset, {res['meta']['n_pairs']} pairs, long side {res['meta']['max_side']}, {res['meta']['max_kpts']} keypoints, MAGSAC++. "
-             "Second image rotated by a random angle in [-180, 180] (plain, tta4) or not at all (upright). AUC in %; each row uses its best "
-             "of the pixel thresholds (tuned on the test pairs, for every row alike).", "",
-             "| config | thr px | AUC@5 [95% CI] | AUC@10 | AUC@20 | matches | rotation picked right |", "|---|---|---|---|---|---|---|"]
-    for cfg, t, auc, (_, lo, hi), nm, pk in rows:
-        lines.append(f"| {cfg} | {t:g} | {100 * auc[0]:.1f} [{100 * lo:.1f}-{100 * hi:.1f}] | {100 * auc[1]:.1f} | {100 * auc[2]:.1f} | {nm:.0f} | "
+    lines = [f"MegaDepth-1500 subset, {res['meta']['n_pairs']} pairs, long side {res['meta']['max_side']}, {res['meta']['max_kpts']} keypoints, "
+             f"MAGSAC++ inlier threshold {t:g} px for every row. Second image rotated by a random angle in [-180, 180] (plain, tta4) or not at all "
+             "(upright). AUC in %.", "",
+             "| config | AUC@5 [95% CI] | AUC@10 | AUC@20 | matches | rotation picked right |", "|---|---|---|---|---|---|"]
+    for cfg, auc, (_, lo, hi), nm, pk in rows:
+        lines.append(f"| {cfg} | {100 * auc[0]:.1f} [{100 * lo:.1f}-{100 * hi:.1f}] | {100 * auc[1]:.1f} | {100 * auc[2]:.1f} | {nm:.0f} | "
                      + (f"{100 * pk:.0f}%" if pk is not None else "") + " |")
+    return "\n".join(lines)
+
+
+def compare_megadepth(res, comparisons, threshold=None, n_boot=2000) -> str:
+    """Paired bootstrap of the AUC@5 difference A - B (same pairs, resampled jointly) for each (A, B) config pair, at one shared threshold."""
+    from .analysis import paired_bootstrap_diff
+    t = pick_common_threshold(res) if threshold is None else float(threshold)
+    lines = [f"Paired bootstrap of AUC@5 differences (points), MAGSAC++ threshold {t:g} px, {res['meta']['n_pairs']} pairs, {n_boot} resamples.", "",
+             "| comparison | difference [95% interval] |", "|---|---|"]
+    for a, b in comparisons:
+        d, lo, hi = paired_bootstrap_diff(_errs(res["configs"][a], t), _errs(res["configs"][b], t), n_boot=n_boot)
+        lines.append(f"| {a} vs {b} | {100 * d:+.1f} [{100 * lo:+.1f}, {100 * hi:+.1f}] |")
+    return "\n".join(lines)
+
+
+def sweep_megadepth(res) -> str:
+    """AUC@5 of every row at every threshold of the grid: shows how much the choice of threshold matters, and whether the ranking moves."""
+    ts = res["meta"]["thresholds_px"]
+    lines = ["AUC@5 (%) by MAGSAC++ inlier threshold in px", "", "| config | " + " | ".join(f"{t:g}" for t in ts) + " |", "|---|" + "---|" * len(ts)]
+    for cfg in sorted(res["configs"]):
+        lines.append(f"| {cfg} | " + " | ".join(f"{100 * pose_auc(_errs(res['configs'][cfg], t))[0]:.1f}" for t in ts) + " |")
     return "\n".join(lines)
 
 
@@ -221,16 +290,21 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("megadepth")
-    m.add_argument("--root", default="/home/claude/data/mdl1500/extract/megadepth1500")
-    m.add_argument("--extractors", nargs="+", required=True)
+    m.add_argument("--root", default=None, help="directory of the extracted MegaDepth-1500 test set (not needed with --report)")
+    m.add_argument("--extractors", nargs="+", default=None, help="not needed with --report")
     m.add_argument("--n-pairs", type=int, default=60)
     m.add_argument("--max-side", type=int, default=640)
     m.add_argument("--max-kpts", type=int, default=2048)
     m.add_argument("--seed", type=int, default=0)
     m.add_argument("--modes", nargs="+", default=None, choices=["upright", "plain", "tta4"], help="default: all")
+    m.add_argument("--exclude-from", default=None, help="results file whose pairs must not be sampled again (the development pairs)")
+    m.add_argument("--threshold", type=float, default=None, help="report at this threshold for every row (default: the best common one)")
+    m.add_argument("--resume", action="store_true", help="continue an interrupted run from its --out file (same pairs, angles and settings only)")
+    m.add_argument("--sweep", action="store_true", help="also print AUC@5 at every threshold")
+    m.add_argument("--compare", nargs=2, action="append", metavar=("A", "B"), default=[], help="paired bootstrap of A minus B (config names); repeatable")
     m.add_argument("--out", default="results_rotated_md.json")
     s = sub.add_parser("synth")
-    s.add_argument("--extractors", nargs="+", required=True)
+    s.add_argument("--extractors", nargs="+", default=None, help="not needed with --report")
     s.add_argument("--per-source", type=int, default=6)
     s.add_argument("--max-kpts", type=int, default=2048)
     s.add_argument("--seed", type=int, default=0)
@@ -240,9 +314,18 @@ def main():
     for q in (m, s):
         q.add_argument("--report", default=None, help="print the table of an existing results file and exit")
     a = ap.parse_args()
+    if not a.report and not a.extractors:
+        ap.error("--extractors is required unless --report is given")
+    if a.cmd == "megadepth" and not a.report and not a.root:
+        ap.error("--root is required unless --report is given")
     if a.cmd == "megadepth":
-        res = json.load(open(a.report)) if a.report else run_megadepth(a.root, a.extractors, a.n_pairs, a.max_side, a.max_kpts, a.seed, a.out, a.modes)
-        print(summarize_megadepth(res))
+        exclude = used_pair_names(a.exclude_from) if a.exclude_from else None
+        res = json.load(open(a.report)) if a.report else run_megadepth(a.root, a.extractors, a.n_pairs, a.max_side, a.max_kpts, a.seed, a.out, a.modes, exclude, a.resume)
+        print(summarize_megadepth(res, a.threshold))
+        if a.sweep:
+            print("\n" + sweep_megadepth(res))
+        if a.compare:
+            print("\n" + compare_megadepth(res, a.compare, a.threshold))
     else:
         res = json.load(open(a.report)) if a.report else run_synth(a.extractors, a.per_source, a.max_kpts, a.seed, a.out, a.categories, a.modes)
         print(summarize_synth(res))

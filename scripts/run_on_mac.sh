@@ -1,6 +1,9 @@
 #!/bin/bash
 # Full MegaDepth-1500 benchmark on a Mac (CPU only, native macOS). Re-runnable: every step resumes where it stopped.
 #
+# UNTESTED ON macOS. This script was written and its shell syntax checked on Linux; it has never been run on a Mac. Expect to
+# fix small things (paths, package versions, the download), and treat any timing in the README as an estimate, not a measurement.
+#
 #   bash scripts/run_on_mac.sh                 # all 1500 pairs, 1600 px, 2048 keypoints (hours)
 #   SSBENCH_N_PAIRS=100 bash scripts/run_on_mac.sh   # quick check first, to time your machine (features are reused by the full run)
 #
@@ -23,6 +26,7 @@ WORK="${SSBENCH_WORK:-$REPO/work}"
 N_PAIRS="${SSBENCH_N_PAIRS:-0}"
 URL="https://cvg-data.inf.ethz.ch/megadepth/megadepth1500.zip"
 mkdir -p "$WORK"
+echo "NOTE: scripts/run_on_mac.sh has not been tested on macOS. Please report or fix what breaks."
 LOG="$WORK/run_$(date +%Y%m%d_%H%M%S).log"
 exec > >(tee -a "$LOG") 2>&1
 

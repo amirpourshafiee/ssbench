@@ -1,5 +1,12 @@
 # ssbench: what actually improves on SIFT (Scale-Invariant Feature Transform)?
 
+> **Summary (read this first).**
+> - Swapping SIFT for a learned stack on real wide-baseline pairs is a large, clear gain: on all 1500 MegaDepth-1500 pairs, ALIKED + LightGlue + MAGSAC++ scores 63.5 AUC (area under the curve of the pose error up to 5 degrees, "AUC@5") against 36.5 for SIFT + ratio test (+27.0 points, 95% interval +24.9 to +29.1).
+> - Learned features are not rotation invariant. On a randomly rotated second image they collapse (stock ALIKED + LightGlue: 14.7 AUC@5 on 60 fresh pairs) until a test-time rotation search is added (46.3). With the search they beat SIFT (27.9) by about 17 to 24 points with LightGlue; with the plain ratio-test matcher the margin is smaller and for some models not separable.
+> - SIFT is still better on large zoom-in (synthetic scale category: SIFT 88%, best learned 65 to 68%), probably because the zoomed-in image has too little detail left for the learned models to match (an information limit more than a tolerance limit).
+> - I fine-tuned ALIKED for rotation and scale twice on a CPU. Neither fine-tune beat the authors' own rotation-trained weights, and the second is no better than stock ALIKED plus the search. The best system found is the authors' rotation weights + rotation search + LightGlue. This is a benchmark and a negative result, not a new method.
+> - Caveats: the rotated real-photo evidence is 60 + 60 pairs from two MegaDepth scenes with one run per model; the Mac script was never run on a Mac; the sections below say what each number does and does not show.
+
 A small, tested benchmark that swaps one stage of the classic pipeline at a time:
 
 | stage | classic | alternatives implemented here |
@@ -124,7 +131,7 @@ Detector repeatability at 3 px: learned detectors win on viewpoint (78-80% vs 51
 
 Question: can a learned detector and descriptor be made rotation robust enough to beat SIFT on rotated photos? Short answer: yes, but the
 gain comes from a test-time rotation search plus the authors' own rotation-trained weights. My first fine-tune (v1) did not improve on them. A second, wider-scale
-fine-tune (v2, next section) ties them on fresh real photos; it does not beat them. Both fine-tunes are small CPU-only runs.
+fine-tune (v2, next section) is no better than stock ALIKED plus the search and is probably worse than the authors' weights. Both fine-tunes are small CPU-only runs.
 
 **Where the stock models break.** Correct matches per pair on 16 held-out COCO crops per angle (scale 1, mutual nearest neighbour plus ratio 0.9, 3 px):
 
@@ -156,36 +163,42 @@ Full-circle coverage is not learned: it comes from rotation_tta.py, which descri
 
 Read this with care: the fine-tuned model also detects more keypoints (209 vs 163), which inflates the match counts, and this is the distribution it was trained on. It does not predict the real-photo result below.
 
-**MegaDepth-1500 with a randomly rotated second image** (`bench_rotated.py megadepth`; 60 pairs, long side 640 px, 1024 keypoints, MAGSAC++; the second image is rotated by a random angle in [-180, 180], poses are scored in the unrotated frame; SIFT gets the same rotated image; AUC in %, thresholds tuned on the test pairs for every row alike, and 0.5 px was the smallest threshold in the grid for every row, so absolute numbers are probably slightly low for all rows):
+**MegaDepth-1500 with a randomly rotated second image, development pairs** (`bench_rotated.py megadepth`, seed 0; 60 pairs, long side 640 px, 1024 keypoints, MAGSAC++; the second image is rotated by a random angle in [-180, 180], poses are scored in the unrotated frame; SIFT gets the same rotated image).
+AUC in %. **One MAGSAC++ inlier threshold is used for every row**: 0.25 px, the value that maximises the mean AUC@5 over all rows on these development pairs (grid 0.125, 0.25, 0.5, 1, 2). It is applied unchanged to the fresh pairs in round two.
+The ratio-test rows and SIFT depend strongly on that threshold (SIFT AUC@5 at 0.125 / 0.25 / 0.5 / 1 / 2 px: 26.7 / 29.0 / 21.5 / 13.5 / 6.4); LightGlue rows move by a few points. The full sweep is in `results/rot_md_dev_report.md`.
+An earlier version of this README tuned the threshold per row on a grid that stopped at 0.5 px. That understated SIFT (21.5 instead of 29.0) and every ratio-test row, and it made my v1 fine-tune look better against SIFT than it is. The tables below replace it.
 
 | config | AUC@5 [95% CI] | AUC@10 | AUC@20 | rotation picked right |
 |---|---|---|---|---|
-| SIFT + ratio 0.8 | 21.5 [14.0-28.6] | 37.1 | 51.4 | |
-| ALIKED + LightGlue, upright pair (reference) | 54.7 [46.5-63.0] | 71.3 | 83.4 | |
-| ALIKED + LightGlue, rotated, no search | 8.7 [3.8-14.8] | 12.0 | 15.1 | |
-| ALIKED + LightGlue, rotated, rotation search | 45.6 [37.3-53.9] | 63.1 | 77.1 | 97% |
-| aliked_rot (authors' weights) + LightGlue, upright pair | 54.8 [44.4-63.8] | 67.8 | 79.1 | |
-| aliked_rot + LightGlue, rotated, rotation search | **53.0** [43.7-61.0] | 68.9 | 79.5 | 87% |
-| fine-tuned + LightGlue, upright pair | 54.1 [45.1-63.3] | 71.0 | 82.5 | |
-| fine-tuned + LightGlue, rotated, no search | 11.5 [5.9-18.3] | 17.1 | 22.6 | |
-| fine-tuned + LightGlue, rotated, rotation search | 41.8 [32.1-51.3] | 59.3 | 73.7 | 82% |
-| ALIKED + ratio 0.9, rotated, rotation search | 28.3 [20.1-37.9] | 42.1 | 56.5 | 100% |
-| aliked_rot + ratio 0.9, rotated, rotation search | 35.3 [26.8-43.1] | 54.7 | 71.7 | 95% |
-| fine-tuned + ratio 0.9, rotated, rotation search | 28.8 [21.1-36.9] | 49.0 | 65.3 | 98% |
+| SIFT + ratio 0.8 | 29.0 [20.1-38.8] | 43.0 | 56.9 | |
+| ALIKED + LightGlue, upright pair (reference) | 58.1 [49.8-66.0] | 74.7 | 86.7 | |
+| ALIKED + LightGlue, rotated, no search | 10.9 [4.9-17.8] | 13.7 | 15.9 | |
+| ALIKED + LightGlue, rotated, rotation search | 46.9 [38.4-55.7] | 62.2 | 77.0 | 97% |
+| aliked_rot (authors' weights) + LightGlue, upright pair | 54.8 [45.0-63.9] | 68.3 | 80.0 | |
+| aliked_rot + LightGlue, rotated, rotation search | **52.5** [42.8-61.4] | 67.4 | 79.1 | 87% |
+| fine-tuned v1 + LightGlue, upright pair | 58.6 [49.0-66.9] | 73.1 | 84.3 | |
+| fine-tuned v1 + LightGlue, rotated, no search | 10.0 [4.1-16.7] | 14.6 | 20.5 | |
+| fine-tuned v1 + LightGlue, rotated, rotation search | 39.5 [29.9-49.9] | 55.7 | 71.1 | 82% |
+| ALIKED + ratio 0.9, rotated, rotation search | 35.0 [26.3-43.6] | 48.7 | 61.2 | 100% |
+| aliked_rot + ratio 0.9, rotated, rotation search | 46.3 [36.7-55.7] | 61.7 | 74.4 | 95% |
+| fine-tuned v1 + ratio 0.9, rotated, rotation search | 32.3 [23.6-41.1] | 49.8 | 65.8 | 98% |
 
-Paired bootstrap differences in AUC@5 (points, 95% interval, same 60 pairs):
+Paired bootstrap differences in AUC@5 (points, 95% interval, same 60 pairs, 2000 resamples; produced by `--compare`):
 
 | comparison | difference |
 |---|---|
-| fine-tuned + LightGlue + search vs SIFT | +20.2 [+12.4, +28.6] |
-| fine-tuned + ratio + search vs SIFT | +7.3 [-0.4, +15.0] (not separable) |
-| aliked_rot + LightGlue + search vs SIFT | +31.5 [+22.3, +40.6] |
-| aliked_rot + ratio + search vs SIFT | +13.7 [+5.4, +22.2] |
-| stock ALIKED + LightGlue + search vs SIFT | +24.1 [+15.5, +33.2] |
-| fine-tuned vs aliked_rot, both LightGlue + search | -11.3 [-18.9, -3.6] |
-| fine-tuned vs stock ALIKED, both LightGlue + search | -3.9 [-10.8, +3.0] (not separable) |
-| fine-tuned vs stock ALIKED, both ratio + search | +0.6 [-7.5, +8.5] (not separable) |
-| aliked_rot + LightGlue, search on a rotated pair vs upright pair | -1.8 [-7.8, +4.4] (rotation costs nothing detectable) |
+| aliked_rot + LightGlue + search vs SIFT | +23.5 [+13.2, +33.4] |
+| aliked_rot + ratio + search vs SIFT | +17.3 [+8.1, +26.3] |
+| stock ALIKED + LightGlue + search vs SIFT | +17.9 [+7.6, +28.2] |
+| stock ALIKED + ratio + search vs SIFT | +6.0 [-3.5, +15.4] (not separable) |
+| v1 + LightGlue + search vs SIFT | +10.5 [+0.4, +20.4] (barely separable) |
+| v1 + ratio + search vs SIFT | +3.3 [-7.5, +13.0] (not separable) |
+| v1 vs aliked_rot, both LightGlue + search | -13.0 [-20.1, -6.2] |
+| v1 vs aliked_rot, both ratio + search | -14.0 [-22.3, -5.6] |
+| v1 vs stock ALIKED, both LightGlue + search | -7.4 [-15.6, +0.2] (not separable) |
+| v1 vs stock ALIKED, both ratio + search | -2.7 [-9.2, +3.7] (not separable) |
+| stock ALIKED + LightGlue: search vs no search | +36.0 [+27.5, +45.2] |
+| aliked_rot + LightGlue, search on a rotated pair vs the upright pair | -2.3 [-9.0, +3.7] (no detectable loss) |
 
 **Synthetic homography pairs, rotated second image** (80 pairs, 20 per category, corner error up to 5 px, MAGSAC++):
 
@@ -201,19 +214,19 @@ Paired bootstrap differences in AUC@5 (points, 95% interval, same 60 pairs):
 (Full table with ratio-test rows: `results/rot_synth_tta_report.md`.)
 
 **What this says, frankly.**
-- Beating SIFT on rotated real photos: yes. Every learned stack with the rotation search and LightGlue beats SIFT by 20 to 32 AUC@5 points with separable intervals. With the plain ratio test the margin shrinks to 7 to 14 points and is only separable for the authors' rotation weights.
-- The rotation search is what delivers most of it. Stock upright ALIKED goes from 8.7 to 45.6 just by trying 4 rotations.
-- My fine-tune is not an improvement. It is 11 points worse than the authors' rotation weights it started from (separable) and indistinguishable from stock ALIKED plus search. Best explanation I can offer, untested: 1200 small steps on 256 px COCO crops with a narrow scale range pull the descriptors toward the training distribution while the real task (wide baseline, scale, viewpoint) needs more. I did not run the ablations that would settle it.
-- On synthetic pairs SIFT still wins overall (92 vs 89 for the best learned). Rotation is no longer the gap (all search variants score 100%); scale of 2 to 4x is (SIFT 80, best learned 60, my fine-tune 50, the rotation weights 35). My v1 training only covered scale 0.75 to 1.33 (v2 widens it; see round two).
-- The best system found here is `aliked_rot` + rotation search + LightGlue: 53.0 on rotated pairs against 54.8 upright, no detectable loss. The cost is 4 extractions and 4 matcher calls for the second image.
+- Beating SIFT on rotated real photos: yes for the authors' rotation weights (+23.5 AUC@5 points with LightGlue, +17.3 with the plain ratio test, both separable) and for stock ALIKED with LightGlue (+17.9). My v1 fine-tune only barely (+10.5, interval starting at +0.4; with the ratio test not separable).
+- The rotation search is what delivers most of it. Stock upright ALIKED with LightGlue goes from 10.9 to 46.9 just by trying 4 rotations.
+- My v1 fine-tune is not an improvement. It is 13 points worse than the authors' rotation weights it started from (separable) and 7 points worse than stock ALIKED plus search (interval just touching zero). Best explanation I can offer, untested: 1200 small steps on 256 px COCO crops with a narrow scale range pull the descriptors toward the training distribution while the real task (wide baseline, scale, viewpoint) needs more. I did not run the ablations that would settle it.
+- On synthetic pairs SIFT still wins overall (92 vs 89 for the best learned). Rotation is no longer the gap (all search variants score 100%); scale of 2 to 4x is (SIFT 80, best learned 60, my v1 fine-tune 50, the rotation weights 35). My v1 training only covered scale 0.75 to 1.33 (v2 widens it; see round two).
+- The best system found here is `aliked_rot` + rotation search + LightGlue: 52.5 on rotated pairs against 54.8 upright, no detectable loss. The cost is 4 extractions and 4 matcher calls for the second image.
 
 **Limits of this section.** 60 MegaDepth pairs from the same two scenes, one seed for the rotation angles, one training run, no ablations. The fine-tuned descriptors are matched with LightGlue weights trained for the stock ALIKED descriptor, an approximation. LightGlue positions are given in the rotated canvas frame. Choosing the best rotation by match count is a heuristic (it picked the right 90 degree variant 82 to 100% of the time, depending on the model and matcher; at residuals near 45 degrees either neighbour is acceptable, so this is not an error rate).
 Training data: 2,600 images from shard 0 of the `detection-datasets/coco` train split on Hugging Face (COCO images carry Creative Commons licences from Flickr; check them before redistributing the training images, which are not in this repository). Weights: `checkpoints/aliked_rot3.pt`, derived from ALIKED (BSD-3-Clause) via kornia weights. Load with `SSBENCH_CKPT_DIR=checkpoints` and extractor name `alikedft_aliked_rot3`.
 
 ## Round two: scale tolerance, a joint rotation and scale search, and a wider-scale fine-tune (v2)
 
-The first section ended with scale (2 to 4x) as the remaining gap to SIFT, so round two attacks that. Everything here was run after looking at the first 60 MegaDepth pairs (seed 0),
-so the headline v2 numbers below come from **fresh pairs with a different seed** (seed 1) that no design decision saw.
+The first section ended with scale (2 to 4x) as the remaining gap to SIFT, so round two attacks that. The search grid and the training mix were chosen after looking at the 60 development pairs (seed 0),
+so the v2 numbers below come from **60 fresh MegaDepth pairs (seed 1) that share no pair with the development set**, evaluated at the pixel threshold that was fixed on the development pairs (0.25 px).
 
 **Scale tolerance of the stock models** (correct matches per pair on 16 held-out COCO crops, rotation 0; precision omitted; counts are not comparable with the rotation table above, which used different matcher settings):
 
@@ -264,39 +277,57 @@ Paired bootstrap on these pairs (points of success rate, 95% interval): v2+Light
 v2 vs aliked_rot (both LightGlue + search): +3.1 [-0.6, +6.9] overall and +10.0 [0.0, +22.5] on scale, which is a hint of a real improvement but not separable overall.
 (On the first 80 synthetic pairs, seed 0, adding the scale search lifted aliked_rot + LightGlue from 84 to 90 overall, with scale from 35 to 60. The fresh pairs give 86 for the same configuration, so the effect size is uncertain.)
 
-**Fresh real photos: MegaDepth-1500, 60 pairs, seed 1, second image rotated randomly** (640 px, 1024 keypoints, MAGSAC++, thresholds tuned on the test pairs for every row alike; 0.5 px was the smallest grid value for every row; no upright reference run on these pairs):
+**Fresh real photos: MegaDepth-1500, 60 pairs, seed 1, second image rotated randomly** (640 px, 1024 keypoints, MAGSAC++ at 0.25 px for every row, the threshold fixed on the development pairs; the pairs were sampled with `--exclude-from` so none of the development pairs appears; full sweep and all comparisons: `results/rot_md_fresh_report.md`):
 
 | config | AUC@5 [95% CI] | AUC@10 | AUC@20 | rotation picked right |
 |---|---|---|---|---|
-| SIFT + ratio 0.8 | 24.1 [16.7-31.3] | 39.4 | 56.8 | |
-| aliked_rot + LightGlue, no search | 21.5 [13.3-29.6] | 28.3 | 32.6 | |
-| aliked_rot + LightGlue, rotation search | **48.2** [38.6-57.4] | 66.7 | 81.2 | 88% |
-| v2 + LightGlue, no search | 18.1 [10.3-26.1] | 24.7 | 30.6 | |
-| v2 + LightGlue, rotation search | 47.8 [39.7-57.5] | 64.3 | 78.8 | 87% |
-| aliked_rot + ratio 0.9, rotation search | 40.7 [32.1-49.5] | 55.8 | 68.9 | 98% |
-| v2 + ratio 0.9, rotation search | 35.2 [26.1-44.4] | 50.9 | 65.0 | 97% |
+| SIFT + ratio 0.8 | 27.9 [19.2-36.1] | 41.6 | 57.8 | |
+| stock ALIKED + LightGlue, upright pair (reference) | 58.8 [50.2-66.3] | 73.7 | 84.8 | |
+| stock ALIKED + LightGlue, rotated, no search | 14.7 [7.9-21.9] | 21.1 | 26.3 | |
+| stock ALIKED + LightGlue, rotated, rotation search | 46.3 [37.6-53.5] | 65.3 | 78.9 | 93% |
+| aliked_rot (authors' weights) + LightGlue, upright pair | 56.6 [48.6-63.9] | 72.5 | 82.7 | |
+| aliked_rot + LightGlue, rotated, rotation search | **51.6** [41.9-59.5] | 68.8 | 81.8 | 87% |
+| v1 + LightGlue, rotated, rotation search | 44.7 [35.3-52.0] | 61.9 | 75.6 | 92% |
+| v2 + LightGlue, upright pair | 60.2 [50.6-67.9] | 75.0 | 85.8 | |
+| v2 + LightGlue, rotated, no search | 20.1 [11.6-28.0] | 25.0 | 29.6 | |
+| v2 + LightGlue, rotated, rotation search | 46.1 [36.4-54.9] | 61.3 | 75.0 | 85% |
+| stock ALIKED + ratio 0.9, rotated, rotation search | 27.0 [18.3-34.6] | 37.9 | 51.3 | 92% |
+| aliked_rot + ratio 0.9, rotated, rotation search | 46.6 [38.0-54.9] | 62.8 | 74.1 | 97% |
+| v1 + ratio 0.9, rotated, rotation search | 37.1 [28.8-44.4] | 54.5 | 66.4 | 92% |
+| v2 + ratio 0.9, rotated, rotation search | 38.2 [28.2-47.1] | 54.4 | 66.9 | 92% |
 
-Paired bootstrap differences in AUC@5 (same 60 pairs):
+Paired bootstrap differences in AUC@5 (same 60 pairs, 2000 resamples):
 
 | comparison | difference |
 |---|---|
-| v2 + LightGlue + search vs SIFT | +23.7 [+13.0, +34.3] |
-| v2 + ratio + search vs SIFT | +11.1 [+2.8, +19.9] |
-| aliked_rot + LightGlue + search vs SIFT | +24.1 [+13.9, +33.7] |
-| v2 vs aliked_rot, both LightGlue + search | -0.3 [-8.2, +7.2] (tie) |
-| v2 vs aliked_rot, both ratio + search | -5.4 [-14.0, +2.8] (not separable) |
+| v2 + LightGlue + search vs SIFT | +18.2 [+5.7, +30.5] |
+| v2 + ratio + search vs SIFT | +10.3 [-1.2, +22.5] (not separable) |
+| aliked_rot + LightGlue + search vs SIFT | +23.7 [+13.7, +34.1] |
+| aliked_rot + ratio + search vs SIFT | +18.7 [+8.9, +29.1] |
+| stock ALIKED + LightGlue + search vs SIFT | +18.4 [+7.1, +29.8] |
+| v1 + LightGlue + search vs SIFT | +16.8 [+5.1, +28.9] |
+| v2 vs aliked_rot, both LightGlue + search | -5.5 [-14.1, +2.6] (not separable) |
+| v2 vs aliked_rot, both ratio + search | -8.4 [-16.6, -0.4] |
+| v2 vs v1, both LightGlue + search | +1.4 [-5.4, +7.5] (not separable) |
+| v2 vs stock ALIKED, both LightGlue + search | -0.2 [-7.8, +7.2] (not separable) |
+| v1 vs aliked_rot, both LightGlue + search | -6.9 [-15.0, +0.5] (not separable here; separable on the development pairs) |
+| stock ALIKED + LightGlue: search vs no search | +31.5 [+22.9, +40.8] |
+| aliked_rot + LightGlue, search on a rotated pair vs the upright pair | -4.9 [-10.6, +0.7] |
 
-On these rotation-only searches the joint scale search was not run (MegaDepth pairs have small scale differences).
+On these real-photo runs only the rotation search was used (MegaDepth pairs have small scale differences); the joint scale search was evaluated on the synthetic pairs only.
 
 **What round two says, frankly.**
-- v2 is a real improvement over my v1: on the first 60 pairs v1 was 11 points behind aliked_rot (separable); v2 on fresh pairs is level with it (-0.3, interval +-8). I did not evaluate v1 on the fresh pairs, so "v2 fixed the gap" is an inference across two different 60-pair samples, not a paired result.
-- v2 does not beat the authors' rotation weights on real photos. The honest reading is a tie. Their weights plus a rotation search plus LightGlue remain the best system I found; I would deploy those and not my checkpoint.
-- Against SIFT, v2 wins clearly on rotated real photos (+24 AUC@5 with LightGlue, +11 with the ratio test) and still loses on synthetic pairs (89 vs 94), entirely because of scale (SIFT 88, v2 65 to 68). The widened scale range helped on zoom-out; zoom-in beyond about 2.5x is information-limited for every learned model tested.
-- Fine-tuning gains are small compared with what the test-time search provides. Rotation search alone takes stock upright ALIKED from 8.7 to 45.6 AUC@5 (first section). Training adds at most a few points on top, and I could not measure any on real photos.
+- v2 beats SIFT on rotated real photos with LightGlue (+18.2 [+5.7, +30.5]) but not separably with the plain ratio test (+10.3 [-1.2, +22.5]). It still loses to SIFT on synthetic pairs (89 vs 94), entirely because of scale (SIFT 88, v2 65 to 68).
+- v2 is not an improvement over what already exists. It is level with stock ALIKED plus the search (-0.2 [-7.8, +7.2]) and with my v1 (+1.4 [-5.4, +7.5]), and its point estimate is 5.5 points behind the authors' rotation weights with LightGlue (not separable) and 8.4 points behind with the ratio test (separable). The honest summary is "no better than stock, probably worse than the authors' weights".
+- The wider-scale training did what it was designed to do in distribution (zoom-out tolerance in the tables above) and bought nothing I can measure on real photos.
+- The best system found is still the authors' rotation weights + rotation search + LightGlue (51.6, +23.7 over SIFT). I would deploy that and not my checkpoints.
+- Rotation search alone is the big lever: stock ALIKED goes from 14.7 to 46.3 (+31.5 [+22.9, +40.8]) on fresh pairs. Training adds nothing I could measure on top.
+- Two of my earlier statements did not survive the corrected threshold protocol and the fresh pairs: "v1 beats SIFT by +20" (now +10.5 on the development pairs, +16.8 on fresh pairs) and "v2 ties the authors' weights" (now: probably worse, not separable with LightGlue).
 
-**Limits of round two.** 60 real pairs from two MegaDepth scenes; one seed per evaluation; one training run per model (no seeds-to-seeds variance for the fine-tune); the in-distribution tolerance tables use 16 crops per setting. The v2 checkpoint is paired with LightGlue weights trained for the stock ALIKED descriptor.
-No ablation separates the effect of the wider scale range from the effect of simply training longer. Design choices (joint search grid, 0.6 wide-scale probability) were made after looking at seed 0 results, which is why the headline numbers use seed 1.
-Weights: `checkpoints/aliked_rot4.pt` (extractor name `alikedft_aliked_rot4` with `SSBENCH_CKPT_DIR=checkpoints`), same licence note as above.
+**Limits of round two.** 60 real pairs from two MegaDepth scenes; one seed per evaluation; one training run per model (no variance estimate for the fine-tunes); the in-distribution tolerance tables use 16 crops per setting; the synthetic evaluation reuses the same five source photographs with new warps. The v1 and v2 checkpoints are paired with LightGlue weights trained for the stock ALIKED descriptor.
+No ablation separates the effect of the wider scale range from the effect of simply training longer. The search grid and the training mix were chosen after looking at the development pairs; the pixel threshold was fixed on them and not changed afterwards.
+After a sandbox restart the last 4 of the 60 fresh pairs were completed with `--resume` (the first 56 pairs were verified unchanged).
+Weights: `checkpoints/aliked_rot4.pt` (extractor name `alikedft_aliked_rot4` with `SSBENCH_CKPT_DIR=checkpoints`); licence and provenance in `NOTICE.md`.
 
 ## Reading the results
 
@@ -314,7 +345,9 @@ Weights: `checkpoints/aliked_rot4.pt` (extractor name `alikedft_aliked_rot4` wit
 - Synthetic pairs: 30 per category, wide intervals, single-photo pairs.
 - LightGlue runs with pruning off. Pretrained weights come from kornia and were trained on other data than SIFT-era baselines saw.
 
-## Run it on a Mac
+## Run it on a Mac (untested)
+
+**`scripts/run_on_mac.sh` has never been run on a Mac.** It was written on Linux and its shell syntax was checked there. Treat it as a starting point, expect to fix small things, and treat every time estimate below as a guess.
 
 CPU only, native macOS (Apple Silicon or Intel). One script creates a virtual environment, installs the pinned packages, downloads
 MegaDepth-1500 (retrying when the server answers 429), runs every step resumably and prints the report:
@@ -327,7 +360,7 @@ bash scripts/run_on_mac.sh                       # all 1500 pairs, 1600 px
 It needs about 9 GB of free disk and Python 3.10 or newer. The ALIKED and DISK extractors peak near 6 GB on the three 1600 x 1600 images,
 so a 16 GB Mac is comfortable and an 8 GB Mac will swap. The Apple GPU (MPS) is not used. Expect results within the confidence intervals above,
 not identical to the decimal, because math libraries and the OpenCV build differ between machines. The script prints the versions it used (`work/versions.txt`).
-The Linux numbers above came from 2 CPU cores in about 6 hours. I have not timed a Mac, so any speedup is an estimate until you run the quick check.
+The Linux numbers above came from 2 CPU cores in about 6 hours. Nobody has timed a Mac, so any speedup is an estimate until you run the quick check.
 
 ## Reproduce
 
@@ -348,10 +381,12 @@ The 1600 x 1600 images need about 6 GB of transient memory in the ALIKED and DIS
 Rotation experiments (train, then evaluate; the training images are a directory of JPEGs, 2,500 for training plus the 100 last by name for validation):
 ```
 PYTHONPATH=src python -m ssbench.finetune --images <coco_dir> --out ckpt --tag rot3 --steps 1200 --batch 4 --lr 5e-5 --w-score 5 --threads 2 --val-every 100 --ckpt-every 50   # add --resume to continue
-SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors sift aliked aliked_rot alikedft_rot3 --n-pairs 60 --max-side 640 --max-kpts 1024 --out results/rot_md.json
+SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors sift aliked aliked_rot alikedft_rot3 --n-pairs 60 --seed 0 --max-side 640 --max-kpts 1024 --out results/rot_md_dev.json   # development pairs
 SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated synth --extractors sift aliked aliked_rot alikedft_rot3 --per-source 4 --out results/rot_synth_tta.json
 # v2: wider scale range in training, then fresh-pair evaluation (seed 1)
 PYTHONPATH=src python -m ssbench.finetune --images <coco_dir> --out ckpt --tag rot4 --steps 1200 --batch 4 --lr 5e-5 --threads 2 --val-every 150 --ckpt-every 50 --w-score 5 --scale-min 0.8 --scale-max 1.25 --wide-scale-min 0.5 --wide-scale-max 2.0 --wide-prob 0.6 --seed 1
 SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated synth --extractors aliked_rot alikedft_rot4 --per-source 8 --seed 1 --modes sim --out results/rot2_synth_fresh_sim.json
-SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors sift aliked_rot alikedft_rot4 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --modes plain tta4 --out results/rot2_md_fresh.json
+SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors sift aliked aliked_rot alikedft_rot3 alikedft_rot4 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh.json   # add --resume to continue an interrupted run
+# tables: one threshold for every row (0.25 px was chosen on the development pairs), sweep over all thresholds, paired differences
+PYTHONPATH=src python -m ssbench.bench_rotated megadepth --report results/rot_md_fresh.json --threshold 0.25 --sweep --compare alikedft_rot4+lightglue+tta4 sift+ratio0.8+plain
 ```

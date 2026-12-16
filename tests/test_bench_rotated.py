@@ -79,3 +79,105 @@ def test_synth_run_end_to_end_with_sift(tmp_path):
     assert len(recs) == 5 and all(r["category"] == "rotation" for r in recs)
     assert np.mean([r["err_magsac"] <= 5 for r in recs]) >= 0.6  # SIFT is rotation invariant
     assert "sift+ratio0.8+plain" in br.summarize_synth(json.loads(out.read_text()))
+
+
+# ----------------------------------------------------------------------------- threshold handling and pair sampling
+
+
+def _fake_md_results():
+    """Three rows over the grid (0.25, 0.5, 1.0): the common best threshold is 0.5; row C only improves at 1.0."""
+    def recs(err_by_t):
+        n = len(next(iter(err_by_t.values())))
+        return [{"err": {str(t): float(e[i]) for t, e in err_by_t.items()}, "n_matches": 10} for i in range(n)]
+    good, bad = [0.5] * 10, [1e3] * 10  # pose errors in degrees: all within 5 degrees vs none
+    return {"meta": {"n_pairs": 10, "max_side": 640, "max_kpts": 1024, "seed": 0, "thresholds_px": [0.25, 0.5, 1.0]},
+            "configs": {"a+ratio0.9+plain": recs({0.25: bad, 0.5: good, 1.0: good}),
+                        "b+ratio0.9+plain": recs({0.25: bad, 0.5: good, 1.0: bad}),
+                        "c+ratio0.9+plain": recs({0.25: bad, 0.5: bad, 1.0: good})}}
+
+
+def test_pick_common_threshold_maximises_the_mean_over_all_rows_not_per_row():
+    res = _fake_md_results()
+    # means of AUC@5: t=0.25 -> 0; t=0.5 -> two good rows; t=1.0 -> two good rows; ties go to the smaller threshold (argmax takes the first)
+    assert br.pick_common_threshold(res) == 0.5
+
+
+def test_summary_uses_one_threshold_for_every_row():
+    res = _fake_md_results()
+    txt = br.summarize_megadepth(res, threshold=1.0)
+    assert "inlier threshold 1 px for every row" in txt
+    rows = {line.split("|")[1].strip(): line for line in txt.splitlines() if line.startswith("| ") and "plain" in line}
+    # at 1.0 px row b has no pose within 5 degrees, row c has all of them; a per-row best-threshold report would have shown b as good
+    assert float(rows["b+ratio0.9+plain"].split("|")[2].split()[0]) < 1.0
+    assert float(rows["c+ratio0.9+plain"].split("|")[2].split()[0]) > 90.0
+
+
+def test_sweep_lists_every_threshold_for_every_row():
+    res = _fake_md_results()
+    lines = br.sweep_megadepth(res).splitlines()
+    assert "| 0.25 | 0.5 | 1 |" in lines[2]
+    body = [l for l in lines if l.startswith("| ") and "ratio0.9" in l]
+    assert len(body) == 3 and all(len(l.strip("|").split("|")) == 4 for l in body)
+
+
+def test_sample_pairs_never_returns_an_excluded_pair_and_is_reproducible():
+    from types import SimpleNamespace
+    pairs = [SimpleNamespace(name0=f"a{i}", name1=f"b{i}") for i in range(50)]
+    dev = br.sample_pairs(pairs, 10, seed=0)
+    exclude = {(p.name0, p.name1) for p in dev}
+    fresh = br.sample_pairs(pairs, 10, seed=1, exclude=exclude)
+    assert len(fresh) == 10 and not exclude & {(p.name0, p.name1) for p in fresh}
+    assert [p.name0 for p in fresh] == [p.name0 for p in br.sample_pairs(pairs, 10, seed=1, exclude=exclude)]
+
+
+def test_used_pair_names_reads_the_names_of_a_results_file(tmp_path):
+    f = tmp_path / "r.json"
+    f.write_text(json.dumps({"meta": {"names": [["x0", "x1"], ["y0", "y1"]]}, "configs": {}}))
+    assert br.used_pair_names(str(f)) == {("x0", "x1"), ("y0", "y1")}
+
+
+def test_cli_needs_extractors_and_root_unless_reporting(tmp_path, monkeypatch, capsys):
+    f = tmp_path / "r.json"
+    f.write_text(json.dumps(_fake_md_results() | {"meta": _fake_md_results()["meta"] | {"names": []}}))
+    monkeypatch.setattr("sys.argv", ["bench_rotated", "megadepth", "--report", str(f), "--sweep"])
+    br.main()
+    out = capsys.readouterr().out
+    assert "AUC@5 (%) by MAGSAC++ inlier threshold" in out and "inlier threshold 0.5 px" in out
+    monkeypatch.setattr("sys.argv", ["bench_rotated", "megadepth", "--extractors", "sift"])
+    with pytest.raises(SystemExit):
+        br.main()  # no --root and no --report
+
+
+def test_compare_is_paired_and_signed():
+    res = _fake_md_results()
+    txt = br.compare_megadepth(res, [("a+ratio0.9+plain", "b+ratio0.9+plain"), ("b+ratio0.9+plain", "a+ratio0.9+plain")], threshold=1.0, n_boot=200)
+    rows = [l for l in txt.splitlines() if " vs " in l and l.startswith("| a") or l.startswith("| b")]
+    assert "threshold 1 px" in txt
+    d_ab = float(rows[0].split("|")[2].split()[0]); d_ba = float(rows[1].split("|")[2].split()[0])
+    assert d_ab > 50 and d_ba == pytest.approx(-d_ab)  # at 1.0 px a is good and b is bad; swapping the arguments flips the sign exactly
+
+
+def _partial(tmp_path, names, lens):
+    res = {"meta": {"names": names, "thetas": [], "max_side": 1, "max_kpts": 1}, "configs": {c: [{"i": i} for i in range(n)] for c, n in lens.items()}}
+    f = tmp_path / "partial.json"
+    f.write_text(json.dumps(res))
+    return str(f)
+
+
+def test_resume_state_cuts_back_to_the_pairs_every_config_finished(tmp_path):
+    names = [["a", "b"], ["c", "d"], ["e", "f"]]
+    f = _partial(tmp_path, names, {"sift+ratio0.8+plain": 2, "aliked+lightglue+tta4": 1})  # interrupted inside pair 2
+    res, done = br.resume_state(f, names, ["sift", "aliked"])
+    assert done == 1 and all(len(v) == 1 for v in res["configs"].values())
+
+
+def test_resume_state_without_a_file_starts_from_zero(tmp_path):
+    assert br.resume_state(str(tmp_path / "none.json"), [["a", "b"]], ["sift"]) == (None, 0)
+
+
+def test_resume_state_refuses_another_experiment(tmp_path):
+    f = _partial(tmp_path, [["a", "b"]], {"sift+ratio0.8+plain": 1})
+    with pytest.raises(ValueError, match="different list of pairs"):
+        br.resume_state(f, [["x", "y"]], ["sift"])
+    with pytest.raises(ValueError, match="extractors"):
+        br.resume_state(f, [["a", "b"]], ["aliked"])
