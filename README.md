@@ -7,6 +7,20 @@
 > - I fine-tuned ALIKED for rotation and scale twice on a CPU. Neither fine-tune beat the authors' own rotation-trained weights, and the second is no better than stock ALIKED plus the search. The best system found is the authors' rotation weights + rotation search + LightGlue. This is a benchmark and a negative result, not a new method.
 > - Caveats: the rotated real-photo evidence is 60 + 60 pairs from two MegaDepth scenes with one run per model; the Mac script was never run on a Mac; the sections below say what each number does and does not show.
 
+### The rotation results in three pictures
+
+![Rotated real photos](results/figures/rotated_fresh_auc5.png)
+
+Real photos with a randomly rotated second image (60 fresh MegaDepth pairs, LightGlue matcher). Without a rotation search a learned model is worse than SIFT; with it, every learned model is ahead of SIFT, and the authors' rotation weights are the best. My two fine-tunes are level with stock ALIKED.
+
+![Threshold sensitivity](results/figures/threshold_sensitivity.png)
+
+The pixel threshold of the robust estimator matters a lot for SIFT and for the plain ratio test, and little for LightGlue. This is why every row uses one shared threshold chosen on other pairs.
+
+![Synthetic pairs by category](results/figures/synthetic_by_category.png)
+
+Synthetic pairs with exact ground truth. Rotation is solved for everyone once the search is on. SIFT is clearly ahead on scale.
+
 A small, tested benchmark that swaps one stage of the classic pipeline at a time:
 
 | stage | classic | alternatives implemented here |
@@ -389,4 +403,6 @@ SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated synth --ext
 SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors sift aliked aliked_rot alikedft_rot3 alikedft_rot4 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh.json   # add --resume to continue an interrupted run
 # tables: one threshold for every row (0.25 px was chosen on the development pairs), sweep over all thresholds, paired differences
 PYTHONPATH=src python -m ssbench.bench_rotated megadepth --report results/rot_md_fresh.json --threshold 0.25 --sweep --compare alikedft_rot4+lightglue+tta4 sift+ratio0.8+plain
+# figures used in this README
+PYTHONPATH=src python -m ssbench.figures --md results/rot_md_fresh.json --synth results/rot2_synth_fresh_sim.json results/rot2_synth_fresh_sift.json --out results/figures
 ```
