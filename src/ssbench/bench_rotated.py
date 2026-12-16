@@ -23,6 +23,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from . import synth
@@ -32,7 +33,7 @@ from .features import get_extractor, load_image
 from .geometry import pair_pose_error
 from .matching import LightGlueMatcher, lightglue_family, match_ratio_mnn
 from .metrics import bootstrap_auc, pose_auc
-from .rotation_tta import extract_variants, match_best_variant, search_pair
+from .rotation_tta import extract_variants, match_best_variant, rotate_image, search_pair
 
 THRESHOLDS_PX = (0.125, 0.25, 0.5, 1.0, 2.0)  # MAGSAC++ inlier thresholds in pixels (of the resized image)
 INVARIANT = ("sift", "rootsift")
@@ -78,7 +79,31 @@ def select_modes(ext_name: str, requested=None):
     return tuple(m for m in allowed + extra if m in requested)
 
 
-def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None, img0=None):
+def refined_records(f0, f1o, matches, img0, img1, theta, score_fn, refiners):
+    """(name, record) per refiner: matched keypoints of the second image are refined in the image as the system sees it (img1
+    rotated by theta), then mapped back to img1's frame for scoring. The matches themselves are unchanged."""
+    from dataclasses import replace
+
+    from .refine import SETTINGS, refine_matches
+
+    if not refiners or img0 is None or len(matches) == 0:
+        return []
+    B, M = rotate_image(img1, theta) if theta is not None else (img1, np.array([[1.0, 0, 0], [0, 1.0, 0]]))
+    Minv = cv2.invertAffineTransform(M)
+    ka = f0.keypoints[matches[:, 0]]
+    kb = f1o.keypoints[matches[:, 1]] @ M[:, :2].T + M[:, 2]
+    out = []
+    for name in refiners:
+        kb_ref, moved = refine_matches(img0, B, ka, kb, **SETTINGS[name])
+        kp = f1o.keypoints.copy()
+        kp[matches[:, 1]] = kb_ref @ Minv[:, :2].T + Minv[:, 2]
+        rec = score_fn(f0, replace(f1o, keypoints=kp), matches)
+        rec["n_matches"], rec["moved"] = int(len(matches)), float(moved.mean())
+        out.append((name, rec))
+    return out
+
+
+def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None, img0=None, refiners=()):
     """Yield (config, record) for every mode and matcher of one extractor on one pair. score_fn(f0, f1_orig, matches) -> dict.
 
     `modes` defaults to modes_for(ext_name). theta is the rotation applied to img1 (degrees); a pair that already carries its own
@@ -126,6 +151,8 @@ def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None
             if mode == "steer2" and theta is not None:
                 rec["picked_correct"] = bool(steer_k == correct_variant(theta))
             yield f"{ext_name}+{mname}+{mode}", rec
+            for rname, rrec in refined_records(f0, chosen.f_orig, matches, img0, img1, theta, score_fn, refiners):
+                yield f"{ext_name}+{mname}+{mode}+{rname}", rrec
 
 
 # ----------------------------------------------------------------------------- MegaDepth
@@ -175,7 +202,7 @@ def resume_state(out_path, names, extractors):
     return res, done
 
 
-def run_megadepth(root, extractors, n_pairs, max_side, max_kpts, seed, out_path, modes=None, exclude=None, resume=False):
+def run_megadepth(root, extractors, n_pairs, max_side, max_kpts, seed, out_path, modes=None, exclude=None, resume=False, refiners=()):
     root = Path(root)
     pairs = sample_pairs(load_pairs(find_pairs_file(root)), n_pairs, seed, exclude)
     exts = {e: get_extractor(e, max_kpts) for e in extractors}
@@ -211,7 +238,7 @@ def run_megadepth(root, extractors, n_pairs, max_side, max_kpts, seed, out_path,
                 return {"err": {str(t): pair_pose_error(p.T_0to1, k0, k1, K0, K1, t, "magsac") for t in THRESHOLDS_PX}}
 
             e_modes = select_modes(e, modes)
-            for cfg, rec in evaluate_pair(exts[e], e, f0, img1, theta, matchers[e], score, e_modes):
+            for cfg, rec in evaluate_pair(exts[e], e, f0, img1, theta, matchers[e], score, e_modes, img0=img0, refiners=refiners):
                 res["configs"].setdefault(cfg, []).append(rec)
         if i % 5 == 0 or i == len(pairs) - 1:
             print(f"  pair {i + 1}/{len(pairs)}  {time.perf_counter() - t0:.0f}s", flush=True)
@@ -242,7 +269,8 @@ def summarize_megadepth(res, threshold=None) -> str:
         pick = [r["picked_correct"] for r in recs if "picked_correct" in r]
         rows.append((cfg, auc, ci, np.mean([r["n_matches"] for r in recs]), np.mean(pick) if pick else None))
     order = {"upright": 0, "plain": 1, "tta4": 2, "steer": 3, "steer2": 4, "sim": 5}
-    rows.sort(key=lambda r: (r[0].split("+")[0], r[0].split("+")[1], order[r[0].split("+")[2]]))
+    rorder = lambda c: (c.split("+")[0], c.split("+")[1], order[c.split("+")[2]], "+".join(c.split("+")[3:]))
+    rows.sort(key=lambda r: rorder(r[0]))
     lines = [f"MegaDepth-1500 subset, {res['meta']['n_pairs']} pairs, long side {res['meta']['max_side']}, {res['meta']['max_kpts']} keypoints, "
              f"MAGSAC++ inlier threshold {t:g} px for every row. Second image rotated by a random angle in [-180, 180] (plain, tta4) or not at all "
              "(upright). AUC in %.", "",
@@ -377,6 +405,7 @@ def main():
     m.add_argument("--modes", nargs="+", default=None, choices=["upright", "plain", "tta4", "steer", "steer2"], help="default: upright, plain, tta4")
     m.add_argument("--exclude-from", default=None, help="results file whose pairs must not be sampled again (the development pairs)")
     m.add_argument("--threshold", type=float, default=None, help="report at this threshold for every row (default: the best common one)")
+    m.add_argument("--refine", nargs="+", default=[], choices=["refL", "refG"], help="also score each config with post-match refinement")
     m.add_argument("--resume", action="store_true", help="continue an interrupted run from its --out file (same pairs, angles and settings only)")
     m.add_argument("--sweep", action="store_true", help="also print AUC@5 at every threshold")
     m.add_argument("--compare", nargs=2, action="append", metavar=("A", "B"), default=[], help="paired bootstrap of A minus B (config names); repeatable")
@@ -399,7 +428,7 @@ def main():
         ap.error("--root is required unless --report is given")
     if a.cmd == "megadepth":
         exclude = used_pair_names(a.exclude_from) if a.exclude_from else None
-        res = merge_results([json.load(open(f)) for f in a.report]) if a.report else run_megadepth(a.root, a.extractors, a.n_pairs, a.max_side, a.max_kpts, a.seed, a.out, a.modes, exclude, a.resume)
+        res = merge_results([json.load(open(f)) for f in a.report]) if a.report else run_megadepth(a.root, a.extractors, a.n_pairs, a.max_side, a.max_kpts, a.seed, a.out, a.modes, exclude, a.resume, a.refine)
         print(summarize_megadepth(res, a.threshold))
         if a.sweep:
             print("\n" + sweep_megadepth(res))

@@ -8,6 +8,7 @@
 > - Diagnostics show why the fine-tunes failed: they improved the descriptor but made the detector much less rotation repeatable. The authors' detector with my descriptor ties the authors' model on real photos. A linear steerer (one network pass instead of four) is 4x faster but costs 9 to 22 AUC@5 points on real photos.
 > - Round four: training only the descriptor on the authors' frozen detector (v3) gives the best rotated real-photo score so far (54.4 AUC@5 vs 51.6), though within noise of the authors' model. Choosing the rotation with the steerer and then describing once more (steer2) matches the 4x search with LightGlue at half the network passes. An image pyramid fixes scale for the ratio-test matcher but not against SIFT.
 > - Round five: a training-free detector adding SIFT, SURF and ORB techniques (rotation pooling, scale-space extrema, sub-pixel, edge rejection, ANMS) to the aliked-n16rot score map improves repeatability but lowers real-photo pose accuracy by 5 to 7 AUC@5 points, not separable. The stock detector stays.
+> - Round six: refining matched keypoints by patch correlation after matching looked promising on development pairs (+4.6 and +9.9) but did nothing on fresh pairs (-3.7 to +1.7, none separable).
 > - Caveats: the rotated real-photo evidence is 60 + 60 pairs from two MegaDepth scenes with one run per model; the Mac script was never run on a Mac; the sections below say what each number does and does not show.
 
 ### The rotation results in three pictures
@@ -551,6 +552,30 @@ stock detector's keypoint statistics fit each other, and a different keypoint di
   sub-pixel localisation error.
 - Keep the stock aliked-n16rot detector. The descriptor (v3), steer2 and LightGlue are where the gains were.
 
+## Round six: post-match keypoint refinement (negative result)
+
+Round five showed that keypoint localisation, not repeatability, limits pose accuracy at sub-pixel thresholds.
+So round six leaves the detector alone and refines matched keypoints after matching (`refine.py`, configs suffixed `+refG` / `+refL`).
+For each match, a patch of the second image is warped into the first image's frame and the sub-pixel shift is found by normalised cross-correlation with a quadratic peak fit.
+The warp is the global similarity (`refG`) or a local affine fitted to the 12 nearest matches (`refL`). A shift is accepted only when the correlation is at least 0.6.
+The refinement runs on the rotated image the system actually receives, and the refined points are mapped back only for scoring. The matches themselves do not change.
+Both settings were fixed in advance. On the development pairs, refG had the higher mean change, so it was the selected setting.
+
+| AUC@5 change from refinement (0.25 px) | development pairs, refG | fresh pairs, refG | fresh pairs, refL |
+|---|---|---|---|
+| SIFT + ratio test | +0.4 | +1.3 [-5.3, +8.2] | +0.4 |
+| authors' weights + LightGlue + search | +4.6 [+0.5, +9.5] | +0.3 [-4.1, +5.3] | -4.1 [-8.9, +0.6] |
+| authors' weights + ratio test + search | +0.6 | -2.1 [-8.7, +4.5] | -1.0 |
+| v3 + LightGlue + search | -2.3 | -3.7 [-11.7, +4.6] | -2.8 |
+| v3 + ratio test + search | +9.9 [+1.8, +18.6] | +1.7 [-5.8, +9.0] | -1.2 |
+
+About 65 to 75% of matched keypoints moved. The synthetic tests show the refinement does what it should: keypoints perturbed by up to 1.5 px come back within 0.2 px.
+On real wide-baseline pairs, though, the two separable development gains did not replicate on fresh pairs, and every fresh-pair change is within noise.
+My reading, untested: a 17 x 17 patch under a single similarity or affine warp is too crude for real viewpoint changes, so the correlation peak is no more accurate than the learned detector's own sub-pixel estimate.
+Feature-metric refinement on learned dense features, or a learned refiner, would be the next thing to try; both need more compute than this sandbox has.
+The episode is also a reminder of why the fresh pairs exist: development gains of +5 to +10 points on 60 pairs can be noise.
+Reports: `results/rot_md_dev_refine_report.md` and `results/rot_md_fresh_refine_report.md`.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -628,4 +653,6 @@ SSBENCH_CKPT_DIR=checkpoints PYTHONPATH=src python -m ssbench.bench_rotated synt
 PYTHONPATH=src python -m ssbench.diagnose --coco <coco_dir> --megadepth <dir> --names-from results/rot_md_dev.json --n-images 20 --no-desc --extractors alikedhyb_aliked_rot__alikedft_rot5 alikedzig_base__alikedft_rot5 alikedzig_c4__alikedft_rot5 alikedzig_full__alikedft_rot5 --out results/diagnose_ziggurat.json
 python scripts/summarize_detector_ablation.py results/diagnose_ziggurat.json
 SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors alikedzig_full__alikedft_rot5 --modes tta4 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_zig_full.json
+# round six: post-match refinement, development then fresh pairs
+SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors aliked_rot alikedhyb_aliked_rot__alikedft_aliked_rot5 --modes tta4 --refine refL refG --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_refine_learned.json
 ```
