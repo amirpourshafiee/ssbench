@@ -155,6 +155,32 @@ class AlikedExtractor:
             (w, h),
         )
 
+    @torch.inference_mode()
+    def describe_at(self, rgb: np.ndarray, keypoints: np.ndarray) -> np.ndarray:
+        """Descriptors of this model at given pixel positions (N, 2), with the detector bypassed. Used to test the descriptor
+        on its own (ground-truth points) and to pair one model's detector with another model's descriptor."""
+        if len(keypoints) == 0:
+            return np.zeros((0, 128), np.float32)
+        t = _to_tensor(rgb, pad_to=32)
+        H, W = t.shape[-2:]
+        fmap, _ = self.model.extract_dense_map(t)
+        wh = torch.tensor([W - 1, H - 1], dtype=torch.float32)
+        kn = torch.from_numpy(np.asarray(keypoints, np.float32)) / wh * 2.0 - 1.0  # same normalisation as ALIKED.forward
+        desc, _ = self.model.desc_head(fmap, [kn])
+        return desc[0].numpy().astype(np.float32)
+
+
+class HybridAlikedExtractor:
+    """Keypoints from one ALIKED-family model, descriptors from another at those keypoints. Separates what the detector and
+    the descriptor each contribute: swap one half and keep the other."""
+
+    def __init__(self, detector, descriptor, name: str):
+        self.det, self.desc, self.name = detector, descriptor, name
+
+    def extract(self, rgb: np.ndarray) -> Features:
+        f = self.det.extract(rgb)
+        return Features(f.keypoints, self.desc.describe_at(rgb, f.keypoints), f.scores, f.image_size)
+
 
 class KeyNetAffNetHardNetExtractor:
     """Learned affine-covariant pipeline: KeyNet detector, AffNet affine shape and OriNet orientation, HardNet descriptor."""
@@ -210,6 +236,9 @@ def get_extractor(name: str, max_kpts: int = 2048):
         return AlikedExtractor(max_kpts)
     if name == "aliked_rot":  # the ALIKED authors' rotation-augmented weights
         return AlikedExtractor(max_kpts, model_name="aliked-n16rot", name=name)
+    if name.startswith("alikedhyb_"):  # alikedhyb_<detector name>__<descriptor name>, both ALIKED-family names
+        det, desc = name[len("alikedhyb_"):].split("__")
+        return HybridAlikedExtractor(get_extractor(det, max_kpts), get_extractor(desc, max_kpts), name)
     if name.startswith("alikedft_"):  # our fine-tuned weights: $SSBENCH_CKPT_DIR/<tag>.pt, default ./checkpoints
         tag = name[len("alikedft_"):]
         return AlikedExtractor(max_kpts, checkpoint=Path(os.environ.get("SSBENCH_CKPT_DIR", "checkpoints")) / f"{tag}.pt", name=name)

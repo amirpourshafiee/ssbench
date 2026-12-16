@@ -181,3 +181,43 @@ def test_resume_state_refuses_another_experiment(tmp_path):
         br.resume_state(f, [["x", "y"]], ["sift"])
     with pytest.raises(ValueError, match="extractors"):
         br.resume_state(f, [["a", "b"]], ["aliked"])
+
+
+def test_steer_mode_extracts_once_and_offers_four_steered_candidates(monkeypatch):
+    img, _ = _dots()
+    calls = {"n": 0}
+
+    class Counting(_FakeExtractor):
+        def extract(self, rgb):
+            calls["n"] += 1
+            return super().extract(rgb)
+
+    ext = Counting()
+    f0 = ext.extract(img)
+    calls["n"] = 0
+    import ssbench.steerer as st
+
+    monkeypatch.setattr(st, "load_for", lambda name: {k: np.eye(2) for k in range(4)})
+    seen = []
+
+    def r(a, b):
+        seen.append(b.image_size)
+        return np.stack([np.arange(min(len(a), len(b)))] * 2, axis=1)
+
+    out = dict(br.evaluate_pair(ext, "aliked", f0, img, 100.0, {"r": r}, lambda a, b, m: {"err": 0.0}, ("steer",)))
+    assert set(out) == {"aliked+r+steer"} and "picked_correct" in out["aliked+r+steer"]
+    assert calls["n"] == 1  # one extraction of the second image instead of four
+    assert len(seen) == 4 and seen[0] == seen[2] and seen[1] == seen[3] and seen[0] == seen[1][::-1]
+    assert br.select_modes("aliked", ["steer"]) == ("steer",) and br.select_modes("sift", ["steer"]) == ()
+    assert br.select_modes("aliked") == ("upright", "plain", "tta4")  # steer is never run unless asked for
+
+
+def test_merge_results_adds_configs_only_for_the_same_pairs():
+    a = _fake_md_results()
+    a["meta"] |= {"names": [["x", "y"]], "thetas": [10.0]}
+    b = {"meta": dict(a["meta"]), "configs": {"z+ratio0.9+steer": a["configs"]["a+ratio0.9+plain"]}}
+    m = br.merge_results([a, b])
+    assert set(m["configs"]) == set(a["configs"]) | {"z+ratio0.9+steer"}
+    c = {"meta": dict(a["meta"]) | {"thetas": [11.0]}, "configs": {}}
+    with pytest.raises(ValueError, match="different pairs"):
+        br.merge_results([a, c])

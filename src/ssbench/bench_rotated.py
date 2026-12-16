@@ -65,11 +65,17 @@ def modes_for(ext_name: str):
     return ("plain",) if ext_name in INVARIANT else ("upright", "plain", "tta4")
 
 
+OPTIONAL_MODES = ("steer",)  # run only when asked for: needs a fitted steerer file for the extractor
+
+
 def select_modes(ext_name: str, requested=None):
-    """The requested modes that the extractor supports, in the extractor's own order; all of them when nothing is requested.
+    """The requested modes that the extractor supports, in the extractor's own order; the default modes when nothing is requested.
     A rotation-invariant extractor (SIFT) only ever runs "plain", so asking for "tta4" alone leaves it with nothing and it is skipped."""
     allowed = modes_for(ext_name)
-    return allowed if not requested else tuple(m for m in allowed if m in requested)
+    if not requested:
+        return allowed
+    extra = () if ext_name in INVARIANT else OPTIONAL_MODES
+    return tuple(m for m in allowed + extra if m in requested)
 
 
 def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None, img0=None):
@@ -90,7 +96,12 @@ def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None
                 rec["chosen"] = [a.scale, b.scale, b.angle]
                 yield f"{ext_name}+{mname}+sim", rec
             continue
-        if mode == "upright":
+        if mode == "steer":  # one extraction, four rotation candidates made by steering the descriptors
+            from .steerer import load_for, steered_variants
+
+            plain = cache.setdefault("plain", extract_variants(ext, img1, theta or 0.0, 1))
+            variants = cache.setdefault("steer", steered_variants(plain[0], load_for(ext_name)))
+        elif mode == "upright":
             variants = cache.setdefault("up", extract_variants(ext, img1, 0.0, 1))
         elif mode == "plain":
             variants = cache.setdefault("plain", extract_variants(ext, img1, theta or 0.0, 1))
@@ -100,7 +111,7 @@ def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None
             matches, chosen, counts = match_best_variant(f0, variants, fn)
             rec = score_fn(f0, chosen.f_orig, matches)
             rec["n_matches"] = int(len(matches))
-            if mode == "tta4" and theta is not None:
+            if mode in ("tta4", "steer") and theta is not None:
                 rec["picked_correct"] = bool(variants.index(chosen) == correct_variant(theta))
             yield f"{ext_name}+{mname}+{mode}", rec
 
@@ -111,6 +122,21 @@ def evaluate_pair(ext, ext_name, f0, img1, theta, matchers, score_fn, modes=None
 def used_pair_names(results_path):
     """The (name0, name1) pairs a results file was run on, so a later evaluation can leave them out."""
     return {tuple(n) for n in json.load(open(results_path))["meta"]["names"]}
+
+
+def merge_results(results: list) -> dict:
+    """Combine MegaDepth results files made on the same pairs and rotation angles (configs from later files are added). Refuses
+    files from different pairs or angles, since a paired comparison across them would be meaningless."""
+    if len(results) == 1:
+        return results[0]
+    out = {"meta": dict(results[0]["meta"]), "configs": {}}
+    for r in results:
+        if r["meta"]["names"] != out["meta"]["names"] or r["meta"]["thetas"] != out["meta"]["thetas"]:
+            raise ValueError("results were made on different pairs or rotation angles; they cannot be merged")
+        if r["meta"]["thresholds_px"] != out["meta"]["thresholds_px"]:
+            raise ValueError("results use different threshold grids")
+        out["configs"].update(r["configs"])
+    return out
 
 
 def sample_pairs(all_pairs, n_pairs, seed, exclude=None):
@@ -203,7 +229,7 @@ def summarize_megadepth(res, threshold=None) -> str:
         ci = bootstrap_auc(errs, n_boot=500)[5]
         pick = [r["picked_correct"] for r in recs if "picked_correct" in r]
         rows.append((cfg, auc, ci, np.mean([r["n_matches"] for r in recs]), np.mean(pick) if pick else None))
-    order = {"upright": 0, "plain": 1, "tta4": 2}
+    order = {"upright": 0, "plain": 1, "tta4": 2, "steer": 3}
     rows.sort(key=lambda r: (r[0].split("+")[0], r[0].split("+")[1], order[r[0].split("+")[2]]))
     lines = [f"MegaDepth-1500 subset, {res['meta']['n_pairs']} pairs, long side {res['meta']['max_side']}, {res['meta']['max_kpts']} keypoints, "
              f"MAGSAC++ inlier threshold {t:g} px for every row. Second image rotated by a random angle in [-180, 180] (plain, tta4) or not at all "
@@ -296,7 +322,7 @@ def main():
     m.add_argument("--max-side", type=int, default=640)
     m.add_argument("--max-kpts", type=int, default=2048)
     m.add_argument("--seed", type=int, default=0)
-    m.add_argument("--modes", nargs="+", default=None, choices=["upright", "plain", "tta4"], help="default: all")
+    m.add_argument("--modes", nargs="+", default=None, choices=["upright", "plain", "tta4", "steer"], help="default: upright, plain, tta4")
     m.add_argument("--exclude-from", default=None, help="results file whose pairs must not be sampled again (the development pairs)")
     m.add_argument("--threshold", type=float, default=None, help="report at this threshold for every row (default: the best common one)")
     m.add_argument("--resume", action="store_true", help="continue an interrupted run from its --out file (same pairs, angles and settings only)")
@@ -312,7 +338,7 @@ def main():
     s.add_argument("--modes", nargs="+", default=None, choices=["plain", "tta4", "sim"], help="default: plain and tta4 (sim adds the joint rotation and scale search)")
     s.add_argument("--out", default="results_rotated_synth.json")
     for q in (m, s):
-        q.add_argument("--report", default=None, help="print the table of an existing results file and exit")
+        q.add_argument("--report", nargs="+", default=None, help="print the tables of existing results files (merged; same pairs only) and exit")
     a = ap.parse_args()
     if not a.report and not a.extractors:
         ap.error("--extractors is required unless --report is given")
@@ -320,14 +346,14 @@ def main():
         ap.error("--root is required unless --report is given")
     if a.cmd == "megadepth":
         exclude = used_pair_names(a.exclude_from) if a.exclude_from else None
-        res = json.load(open(a.report)) if a.report else run_megadepth(a.root, a.extractors, a.n_pairs, a.max_side, a.max_kpts, a.seed, a.out, a.modes, exclude, a.resume)
+        res = merge_results([json.load(open(f)) for f in a.report]) if a.report else run_megadepth(a.root, a.extractors, a.n_pairs, a.max_side, a.max_kpts, a.seed, a.out, a.modes, exclude, a.resume)
         print(summarize_megadepth(res, a.threshold))
         if a.sweep:
             print("\n" + sweep_megadepth(res))
         if a.compare:
             print("\n" + compare_megadepth(res, a.compare, a.threshold))
     else:
-        res = json.load(open(a.report)) if a.report else run_synth(a.extractors, a.per_source, a.max_kpts, a.seed, a.out, a.categories, a.modes)
+        res = json.load(open(a.report[0])) if a.report else run_synth(a.extractors, a.per_source, a.max_kpts, a.seed, a.out, a.categories, a.modes)
         print(summarize_synth(res))
 
 

@@ -5,6 +5,7 @@
 > - Learned features are not rotation invariant. On a randomly rotated second image they collapse (stock ALIKED + LightGlue: 14.7 AUC@5 on 60 fresh pairs) until a test-time rotation search is added (46.3). With the search they beat SIFT (27.9) by about 17 to 24 points with LightGlue; with the plain ratio-test matcher the margin is smaller and for some models not separable.
 > - SIFT is still better on large zoom-in (synthetic scale category: SIFT 88%, best learned 65 to 68%), probably because the zoomed-in image has too little detail left for the learned models to match (an information limit more than a tolerance limit).
 > - I fine-tuned ALIKED for rotation and scale twice on a CPU. Neither fine-tune beat the authors' own rotation-trained weights, and the second is no better than stock ALIKED plus the search. The best system found is the authors' rotation weights + rotation search + LightGlue. This is a benchmark and a negative result, not a new method.
+> - Diagnostics show why the fine-tunes failed: they improved the descriptor but made the detector much less rotation repeatable. The authors' detector with my descriptor ties the authors' model on real photos. A linear steerer (one network pass instead of four) is 4x faster but costs 9 to 22 AUC@5 points on real photos.
 > - Caveats: the rotated real-photo evidence is 60 + 60 pairs from two MegaDepth scenes with one run per model; the Mac script was never run on a Mac; the sections below say what each number does and does not show.
 
 ### The rotation results in three pictures
@@ -343,6 +344,84 @@ No ablation separates the effect of the wider scale range from the effect of sim
 After a sandbox restart the last 4 of the 60 fresh pairs were completed with `--resume` (the first 56 pairs were verified unchanged).
 Weights: `checkpoints/aliked_rot4.pt` (extractor name `alikedft_aliked_rot4` with `SSBENCH_CKPT_DIR=checkpoints`); licence and provenance in `NOTICE.md`.
 
+## Round three: where the fine-tune failed (detector or descriptor), and a steerer instead of the rotation search
+
+Two questions from round two. Which half of my fine-tune is to blame, the detector or the descriptor? And can the 4x rotation search
+(four network passes for the second image) be replaced by a steerer (one pass, then a linear map on the descriptors)?
+
+**Diagnostics with exact ground truth** (`diagnose.py`). I took 30 held-out COCO crops and 30 MegaDepth photos (384 x 384 center crops) and
+warped each by a known rotation or scaling about the center. Three measurements, each at 3 px:
+- detector repeatability: each model's own keypoints, visible in both images;
+- descriptor accuracy at ground-truth points: one fixed set of points, the same for every model, and each model describes them in both images;
+- matching score: both stages together.
+
+SIFT positions that carry several orientations are counted once. MegaDepth images are only used for diagnostics here; nothing was tuned on them. Full tables: `results/diagnose_report.md`.
+
+MegaDepth photos, rotation (%):
+
+| model | repeatability 30 / 45 / 60 deg | descriptor accuracy 30 / 45 / 60 deg | matching score 30 / 45 / 60 deg |
+|---|---|---|---|
+| stock ALIKED | 68.8 / 46.1 / 26.1 | 85.8 / 21.4 / 0.6 | 55.5 / 6.4 / 0.0 |
+| authors' rotation weights | **80.0 / 78.7 / 77.8** | 97.1 / 92.1 / **78.3** | **77.5 / 71.9 / 57.7** |
+| my v1 | 73.8 / 65.2 / 50.2 | **98.8 / 95.6** / 67.8 | 71.9 / 59.9 / 27.7 |
+| my v2 | 74.1 / 64.3 / 49.1 | 98.7 / 95.4 / 67.8 | 71.8 / 58.8 / 26.8 |
+
+The COCO crops show the same pattern. My fine-tunes made the descriptor better up to 45 degrees and made the detector much less rotation
+repeatable. The detector loss dominates, so the full pipeline is worse than the authors' weights. A likely cause, untested: the score-map loss distilled
+from the upright teacher, whose detections themselves are not rotation repeatable. On scale, stock ALIKED has the best descriptor; v2 recovered
+much of what the rotation weights lose on zoom-out (0.35x: 42.6% vs 17.5%).
+
+**Swapping halves on real photos** (`alikedhyb_<detector>__<descriptor>`; the same 60 fresh rotated MegaDepth pairs, rotation search, MAGSAC++ 0.25 px):
+
+| detector / descriptor | LightGlue AUC@5 | ratio test AUC@5 |
+|---|---|---|
+| authors' / authors' | 51.6 | 46.6 |
+| authors' / my v2 | **53.0** | **47.0** |
+| my v2 / authors' | 50.6 | 32.8 |
+| my v2 / my v2 | 46.1 | 38.2 |
+
+Paired differences:
+- My v2 descriptor on the authors' detector, compared with my full v2: +6.9 [-1.5, +16.5] with LightGlue and +8.8 [-0.5, +17.5] with the ratio test. Both point the same way, but neither interval excludes zero.
+- My detector under the authors' descriptor, compared with the authors' full model: -13.8 [-22.9, -5.1] with the ratio test, which is separable, and -1.0 with LightGlue.
+- The best combination, the authors' detector with my descriptor, is level with the authors' model: +1.4 [-5.1, +7.8].
+
+Verdict: the detector is what my fine-tune broke. My descriptor is at best equal to theirs on real photos. The next training run should freeze the detector and train only the descriptor.
+
+**Steerer** (`steerer.py`; Bokman et al., setting A: the descriptor is frozen and only a linear map is fitted). For each model I fitted
+M_k (k = 1, 2, 3) so that describing an image rotated by k x 90 degrees is approximately M_k times the descriptor of the unrotated image.
+The fit used 300 COCO training images (about 120,000 point pairs), and the method was chosen on 60 other training images. The 100 held-out images and MegaDepth were not used.
+
+| model | unsteered accuracy at 90 / 180 / 270 deg (%) | steered (%) | one map, applied k times (%) |
+|---|---|---|---|
+| stock ALIKED | 0.3 / 0.7 / 0.3 | 97.0 / 97.5 / 96.7 | 96.2 (mean) |
+| authors' rotation weights | 3.1 / 0.7 / 4.8 | 98.7 / 98.2 / 98.5 | 98.0 |
+| my v2 | 2.7 / 0.5 / 2.8 | 97.3 / 97.6 / 97.1 | 95.6 |
+
+A single linear map, applied k times, predicts the descriptor of a 90-degree-rotated image well. This holds even for the upright ALIKED weights.
+Fitting each k separately was about 1 point better and is what the stored files use.
+
+But on real pose estimation it loses clearly to the search (same 60 fresh rotated pairs, 0.25 px; `results/rot_md_fresh_steer_hybrid_report.md`):
+
+| model + matcher | search AUC@5 | steer AUC@5 | steer minus search |
+|---|---|---|---|
+| authors' weights + LightGlue | 51.6 | 42.3 | -9.3 [-18.1, -1.1] |
+| authors' weights + ratio test | 46.6 | 32.0 | -14.6 [-22.5, -7.3] |
+| stock ALIKED + LightGlue | 46.3 | 24.3 | -21.9 [-30.4, -14.2] |
+| my v2 + LightGlue | 46.1 | 25.1 | -21.0 [-31.0, -11.3] |
+
+Steering still beats doing nothing (stock ALIKED + LightGlue: +9.6 [+4.5, +15.5] over no search), and the authors' weights with a steerer still beat SIFT (+14.4 [+3.6, +24.8]).
+It is 4.0x faster for the extraction step (0.42 s against 1.69 s per 640 px image on 2 CPU cores, `steerer.py time`; matching cost is the same for both).
+
+Why it loses: the steering error adds to the error from the residual rotation left after the 90-degree step. At ground-truth points on MegaDepth photos, with a 30-degree residual,
+the steered descriptor reaches 60 to 83% accuracy, against 86 to 99% when the image is actually rotated back. The benchmark's residuals run up to 45 degrees.
+The steerer paper also trains the descriptor and the steerer together (its settings B and C), which I did not do.
+
+**What round three says, frankly.**
+- The diagnostic answered its question. The fine-tune's failure is the detector (rotation repeatability), not the descriptor. Swapping in the authors' detector recovers about 7 points, and the hybrid
+  is the best point estimate measured on these pairs (53.0). It is not separable from the authors' model, so it is not a new best system.
+- A frozen-descriptor steerer is a real 4x saving in extraction, but on real photos it costs 9 to 22 AUC@5 points. Use the search unless extraction time is the binding constraint.
+- Limits: diagnostics use synthetic similarity warps (no viewpoint change, no lighting change) on 30 + 30 images. The pose results are one set of 60 pairs from two scenes. The steerers are fitted on COCO only.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -405,4 +484,11 @@ SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth -
 PYTHONPATH=src python -m ssbench.bench_rotated megadepth --report results/rot_md_fresh.json --threshold 0.25 --sweep --compare alikedft_rot4+lightglue+tta4 sift+ratio0.8+plain
 # figures used in this README
 PYTHONPATH=src python -m ssbench.figures --md results/rot_md_fresh.json --synth results/rot2_synth_fresh_sim.json results/rot2_synth_fresh_sift.json --out results/figures
+# round three: steerers, diagnostics, detector/descriptor swap, steer mode, timing
+PYTHONPATH=src python -m ssbench.steerer fit --images <coco_dir> --extractor aliked_rot --out checkpoints/steerers
+PYTHONPATH=src python -m ssbench.diagnose --coco <coco_dir> --megadepth <dir> --names-from results/rot_md_dev.json --steer aliked aliked_rot alikedft_rot3 alikedft_rot4 --out results/diagnose.json
+SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors aliked aliked_rot alikedft_rot4 --modes steer --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_steer.json
+SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors alikedhyb_aliked_rot__alikedft_rot4 alikedhyb_alikedft_rot4__aliked_rot --modes tta4 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_hybrid.json
+PYTHONPATH=src python -m ssbench.bench_rotated megadepth --report results/rot_md_fresh.json results/rot_md_fresh_steer.json results/rot_md_fresh_hybrid.json --threshold 0.25 --compare aliked_rot+lightglue+steer aliked_rot+lightglue+tta4
+PYTHONPATH=src python -m ssbench.steerer time --extractor aliked_rot --images <a few MegaDepth images>
 ```
