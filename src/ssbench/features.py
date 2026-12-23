@@ -4,6 +4,8 @@ sift     : OpenCV SIFT (Scale-Invariant Feature Transform), Difference of Gaussi
 rootsift : same detections, descriptor L1-normalized then square-rooted (Arandjelovic and Zisserman, 2012).
 disk     : learned detector and descriptor (kornia port of DISK, trained with reinforcement learning on MegaDepth).
 aliked   : learned detector and descriptor (kornia port of ALIKED, n16 variant, differentiable keypoint detection).
+dash     : det-Hessian detector on an aliasing-safe pyramid, gradient histograms at 3 support sizes, learned linear projection
+           (C++, needs scripts/build_dash.sh). dash_rootsift: DASH keypoints with RootSIFT descriptors, usable by LightGlue-SIFT.
 """
 
 from __future__ import annotations
@@ -93,6 +95,55 @@ class SiftExtractor:
             scales=np.array([k.size for k in kps], dtype=np.float32),
             oris=np.deg2rad(np.array([k.angle for k in kps], dtype=np.float32)),
         )
+
+
+class DashExtractor:
+    """DASH (ssbench.dash). The low detection threshold lets it fill the keypoint budget; responses then rank the keypoints."""
+
+    name = "dash"
+
+    def __init__(self, max_kpts: int = 2048, threshold: float = 0.004):
+        from .dash import DASH  # imported here so the rest of ssbench works without the compiled extension
+
+        self.max_kpts = max_kpts
+        self.dash = DASH(max_kpts, threshold=threshold, threads=torch.get_num_threads())
+
+    def _pack(self, k, desc, gray) -> Features:
+        h, w = gray.shape
+        # scales follow OpenCV: size is a diameter, twice sigma
+        return Features(k[:, :2].copy(), desc, k[:, 4].copy(), (w, h), 2 * k[:, 2], k[:, 3].copy())
+
+    def extract(self, rgb: np.ndarray) -> Features:
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        k, _, d = self.dash.detect_and_compute(gray)
+        d = d.astype(np.float32)  # int8 rounding and clipping leave norms slightly below 1, so restore unit length
+        return self._pack(k, d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-6), gray)
+
+
+def sift_keypoints(k: np.ndarray, layers: int = 3, sigma0: float = 1.6):
+    """(x, y, sigma, angle, response) rows to cv2.KeyPoint, with the octave and layer that OpenCV SIFT needs to pick its image."""
+    out = []
+    for x, y, s, a, r in k.tolist():
+        level = int(np.clip(round(layers * np.log2(2 * s / sigma0)), 1, 10 * layers))  # OpenCV starts at twice the resolution
+        octave, layer = (level - 1) // layers, (level - 1) % layers + 1
+        out.append(cv2.KeyPoint(x, y, 2 * s, float(np.rad2deg(a)) % 360.0, r, ((octave - 1) & 255) | (layer << 8)))
+    return out
+
+
+class DashRootSiftExtractor(DashExtractor):
+    """DASH detector with RootSIFT descriptors: isolates the detector, and works with the LightGlue weights trained for SIFT."""
+
+    name = "dash_rootsift"
+
+    def extract(self, rgb: np.ndarray) -> Features:
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        k, _ = self.dash.detect(gray)
+        if len(k) == 0:
+            return self._pack(k, np.zeros((0, 128), np.float32), gray)
+        kept, d = cv2.SIFT_create().compute(gray, sift_keypoints(k))
+        if len(kept) != len(k):
+            raise RuntimeError("OpenCV dropped keypoints; descriptors would be misaligned")
+        return self._pack(k, to_rootsift(d.astype(np.float32)), gray)
 
 
 def _to_tensor(rgb: np.ndarray, pad_to: int = 1) -> torch.Tensor:
@@ -271,6 +322,10 @@ def get_extractor(name: str, max_kpts: int = 2048):
         return SiftExtractor(max_kpts, root=False)
     if name == "rootsift":
         return SiftExtractor(max_kpts, root=True)
+    if name == "dash":
+        return DashExtractor(max_kpts)
+    if name == "dash_rootsift":
+        return DashRootSiftExtractor(max_kpts)
     if name == "disk":
         return DiskExtractor(max_kpts)
     if name == "aliked":

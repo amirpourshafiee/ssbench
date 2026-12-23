@@ -1,0 +1,45 @@
+{
+ "threads": 2,
+ "images": 32,
+ "max_kpts": 2048,
+ "times": {
+  "rootsift@1024": {
+   "extract_ms": 104.86586524999808,
+   "ratio_match_ms": 16.303643000000534,
+   "lightglue_match_ms": 2726.8352425000157
+  },
+  "dash@1024": {
+   "extract_ms": 23.869444750005187,
+   "ratio_match_ms": 17.623631999995837
+  },
+  "aliked@1024": {
+   "extract_ms": 934.1410239999988,
+   "ratio_match_ms": 12.44702799996844,
+   "lightglue_match_ms": 2117.286115500008
+  },
+  "dash_rootsift@1024": {
+   "extract_ms": 100.96121475001496,
+   "ratio_match_ms": 21.349506000007068,
+   "lightglue_match_ms": 2831.160350999966
+  },
+  "rootsift@1600": {
+   "extract_ms": 265.80159125001046,
+   "ratio_match_ms": 18.872968500005527,
+   "lightglue_match_ms": 2840.9061640000173
+  },
+  "dash@1600": {
+   "extract_ms": 48.05441799999244,
+   "ratio_match_ms": 18.263471499977868
+  },
+  "aliked@1600": {
+   "extract_ms": 2521.7762047499973,
+   "ratio_match_ms": 19.1989754999895,
+   "lightglue_match_ms": 3320.556926999984
+  },
+  "dash_rootsift@1600": {
+   "extract_ms": 183.96024675000433,
+   "ratio_match_ms": 19.811077000014166,
+   "lightglue_match_ms": 2833.1583464999994
+  }
+ }
+}
