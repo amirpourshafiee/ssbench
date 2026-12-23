@@ -1,4 +1,4 @@
-# ssbench experiment log: six rounds, with every table
+# ssbench experiment log: seven rounds, with every table
 
 This is the full record behind the [front-page README](../README.md): methods, every result table, failed attempts, and the commands that reproduce them. Paths are relative to the repository root unless they are links.
 
@@ -578,6 +578,43 @@ Feature-metric refinement on learned dense features, or a learned refiner, would
 The episode is also a reminder of why the fresh pairs exist: development gains of +5 to +10 points on 60 pairs can be noise.
 Reports: `results/rot_md_dev_refine_report.md` and `results/rot_md_fresh_refine_report.md`.
 
+## Round seven: DASH, a fast CPU feature, against the learned stack
+
+DASH (`src/ssbench/dash`, C++ in `native/dash`, design notes in [`dash_design.md`](dash_design.md)) replaces SIFT's detector and descriptor without a network:
+det-Hessian blobs on an aliasing-safe pyramid, gradient histograms at three support sizes, and one learned 128 x 384 projection.
+Two extractors were added: `dash`, and `dash_rootsift` (DASH keypoints with RootSIFT descriptors), which works with the LightGlue weights trained for SIFT.
+
+Same 1500 pairs, size, keypoint budget and MAGSAC++ protocol as the full run. ALIKED and DISK rows are the stored results; re-running RootSIFT here reproduced its stored 40.8 and 177.7 matches exactly.
+DASH's settings were chosen on scene 0015, so scene 0022 is its held-out scene.
+
+| config, AUC@5 | scene 0022 (900) | scene 0015 (600) | all 1500 |
+|---|---|---|---|
+| ALIKED + LightGlue | 56.0 | 74.7 | **63.5** |
+| DASH keypoints, RootSIFT descriptors + LightGlue | **56.2** | 60.0 | 57.7 |
+| RootSIFT + LightGlue | 54.3 | 58.3 | 55.9 |
+| ALIKED + ratio 0.9 | 46.6 | 66.7 | 54.6 |
+| DASH + ratio 0.9 | 45.5 | 47.8 | 46.4 |
+| RootSIFT + ratio 0.8 | 40.2 | 41.9 | 40.8 |
+
+- **DASH beats RootSIFT** with the ratio test: +5.6 [+3.9, +7.3] on all pairs, +5.3 [+3.1, +7.5] on scene 0022.
+- **DASH does not beat ALIKED.** Overall it is 8.2 points behind with the ratio test [-10.1, -6.3]. The two are level on scene 0022 (-1.1 [-3.4, +1.4]) and far apart on scene 0015, the scene DASH was tuned on, so tuning does not explain the gap.
+- **DASH keypoints help LightGlue a little:** +1.9 [+0.4, +3.3] over RootSIFT + LightGlue on all pairs. That stack is still 5.7 points behind ALIKED + LightGlue overall [-7.4, -4.2], and level on scene 0022.
+- **Rotation (60 fresh pairs, 0.25 px):** DASH 34.0, SIFT 27.9, difference +6.1 [-3.8, +16.2], not separable. Stock ALIKED + LightGlue without a rotation search scores 14.7. The best system here (v3 + steer2) is 19.9 points ahead of DASH.
+- **Zoom of 2x to 4x (40 synthetic pairs):** DASH 85%, SIFT 88%, not separable. The best learned configuration is at 68%.
+
+Median time per image on a 2-core CPU, 2048 keypoints (`results/dash_timing.json`):
+
+| | 1024 px | 1600 px |
+|---|---|---|
+| DASH | 24 ms | 48 ms |
+| RootSIFT | 105 ms | 266 ms |
+| ALIKED | 934 ms | 2522 ms |
+| ratio-test matching, per pair | 12 to 21 ms | 18 to 20 ms |
+| LightGlue, per pair | 2.1 to 2.8 s | 2.8 to 3.3 s |
+
+There are no LightGlue weights for the DASH descriptor. Training them is the obvious next experiment and needs a GPU.
+Reports: `results/md1500_full_1600_dash_report.md`, `results/rot_md_fresh_dash_report.md`, `results/synth_dash_report.md`.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -657,6 +694,14 @@ python scripts/summarize_detector_ablation.py results/diagnose_ziggurat.json
 SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors alikedzig_full__alikedft_rot5 --modes tta4 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_zig_full.json
 # round six: post-match refinement, development then fresh pairs
 SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors aliked_rot alikedhyb_aliked_rot__alikedft_aliked_rot5 --modes tta4 --refine refL refG --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_refine_learned.json
+# round seven: DASH (build once with scripts/build_dash.sh; x86-64 with AVX2)
+FULL="--root <dir> --n-pairs 0 --max-side 1600 --max-kpts 2048 --cache-dir work/feat_cache --resume --magsac-thresholds 0.25 0.5 1.0 2.0 --ransac-thresholds 0.5 1.0 2.0"
+PYTHONPATH=src python -m ssbench.bench_megadepth $FULL --out results/md1500_full_1600_dash.json --configs rootsift+ratio0.8 rootsift+ratio0.9 dash+ratio0.8 dash+ratio0.9 dash_rootsift+ratio0.8 dash_rootsift+lightglue
+PYTHONPATH=src python scripts/report_dash.py --root <dir>
+PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors sift dash --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_dash.json
+PYTHONPATH=src python -m ssbench.bench_rotated synth --extractors sift dash --categories scale --per-source 8 --seed 1 --out results/rot_synth_scale_dash.json
+PYTHONPATH=src python -m ssbench.bench_synth --per-source 6 --extractors sift dash --out results/synth_dash.json
+PYTHONPATH=src python scripts/time_dash.py --root <dir>
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```

@@ -1,7 +1,7 @@
 # ssbench: what actually improves on SIFT?
 
 A tested benchmark of SIFT (Scale-Invariant Feature Transform) against learned local features (ALIKED, DISK, LightGlue) for
-two-view pose estimation on MegaDepth-1500, followed by six rounds of experiments on rotation and scale robustness, run on a
+two-view pose estimation on MegaDepth-1500, followed by seven rounds of experiments on rotation, scale robustness and speed, run on a
 2-core CPU. Negative results are reported with the same care as positive ones.
 
 ## Results in one page
@@ -28,6 +28,11 @@ best point estimate, but it is **not** separable from the authors' own weights (
 The failures are large zoom-ins, where the zoomed image has little detail left.
 
 ![Large zoom](results/figures/final_scale.png)
+
+**5. DASH: better than SIFT and about 5x faster, but not better than ALIKED.** DASH is a C++ CPU feature added in round seven. With the
+ratio test on all 1500 pairs it scores 46.4 AUC@5, against 40.8 for RootSIFT and 54.6 for ALIKED. It takes 48 ms per 1600 px image on 2 cores,
+against 266 ms for SIFT and 2.5 s for ALIKED. DASH keypoints with RootSIFT descriptors and LightGlue reach 57.7, against 63.5 for ALIKED + LightGlue.
+Its result depends on the scene: level with ALIKED on one of the two, far behind on the other.
 
 ## What did not work (details in the experiment log)
 
@@ -85,9 +90,10 @@ print(info)  # chosen rotation, match count
 | `src/ssbench/pipeline.py` | the best pipeline as one class |
 | `src/ssbench/bench_megadepth.py`, `bench_rotated.py`, `bench_synth.py` | the benchmarks |
 | `src/ssbench/finetune.py`, `steerer.py`, `detector.py`, `refine.py`, `diagnose.py` | the experiments |
+| `src/ssbench/dash/`, `native/dash/` | the DASH feature; optional, build with `scripts/build_dash.sh` (needs g++, pybind11 and an AVX2 CPU; no ARM version) |
 | `checkpoints/` | fine-tuned weights (v1 to v3) and fitted steerers |
 | `results/` | raw per-pair results (JSON), reports and figures |
-| `docs/experiments.md` | **the full experiment log**: all six rounds, every table, and the commands that reproduce them |
+| `docs/experiments.md` | **the full experiment log**: all seven rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
 Tests: `PYTHONPATH=src:tests python -m pytest -q`. Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`
