@@ -71,6 +71,9 @@ class Extractor {
   // Detects pool * max_keypoints candidates, keeps the max_keypoints that the scorer ranks highest, describes those.
   // response is replaced by the learned score.
   std::vector<KeyPoint> detect_describe_scored(const uint8_t* img, int w, int h, int stride, int pool, std::vector<int8_t>& desc);
+  // Scores candidates of the last detect() call and keeps the best max_keypoints.
+  std::vector<KeyPoint> select_scored(const std::vector<KeyPoint>& k, int w, int h, std::vector<int8_t>& desc);
+  std::vector<KeyPoint> orient(const std::vector<KeyPoint>& k) const;  // assigns orientations; may duplicate keypoints
   void build_pyramid(const uint8_t* img, int w, int h, int stride);
   float level_sigma(int o, int i) const;  // blur in octave pixels
   int octave_levels(int o) const { return prm.intervals + (o ? 0 : prm.extra); }  // detection levels
@@ -84,9 +87,7 @@ class Extractor {
   void sample(float x, float y, float sigma_step, float blur, float c, float s, int n, float* out) const;
 };
 
-// Mutual nearest neighbour, int16 dot products. Vectors must share one norm.
-// kindA/kindB may be null. Returns triplets in ia, ib and the Lowe distance ratio.
-void match(const int16_t* a, const int* kindA, int na, const int16_t* b, const int* kindB, int nb,
-           int dim, double norm2, int threads,
-           std::vector<int>& ia, std::vector<int>& ib, std::vector<float>& ratio);
+struct PairResult { std::vector<KeyPoint> k[2]; std::vector<int> ia, ib; std::vector<float> ratio; float angle = 0, support = 0; };
+// pool > 0 uses the learned scorer. find_rotation = false uses `given` (radians, second photo relative to the first).
+PairResult match_pair(Extractor& E0, Extractor& E1, const uint8_t* a, int wa, int ha, const uint8_t* b, int wb, int hb, int pool, float ratio, int votes, bool find_rotation, float given);
 }  // namespace dash

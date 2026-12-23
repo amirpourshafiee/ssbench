@@ -25,6 +25,7 @@ import cv2
 import numpy as np
 
 from .features import Features
+from .native import core, threads
 
 PRESETS = {
     "base": dict(),
@@ -87,6 +88,13 @@ def anms(pts: np.ndarray, scores: np.ndarray, n: int, robust: float = 1.0, chunk
         return np.argsort(-scores)
     order = np.argsort(-scores)
     p, s = pts[order].astype(np.float32), scores[order]
+    radius = core.anms_radius(p, s, robust, threads()) if core is not None else anms_radius_py(p, s, robust, chunk)
+    keep = np.argsort(-radius, kind="stable")[:n]
+    return order[keep]
+
+
+def anms_radius_py(p, s, robust=1.0, chunk=2048):
+    """Distance from each point to the nearest one ranked above it that is `robust` times stronger. Points sorted by falling score."""
     radius = np.full(len(p), np.inf, np.float32)
     for i0 in range(1, len(p), chunk):
         i1 = min(len(p), i0 + chunk)
@@ -95,8 +103,7 @@ def anms(pts: np.ndarray, scores: np.ndarray, n: int, robust: float = 1.0, chunk
         d = np.linalg.norm(p[i0:i1, None] - p[None, :i1], axis=2)
         d[~stronger] = np.inf
         radius[i0:i1] = d.min(1)
-    keep = np.argsort(-radius, kind="stable")[:n]
-    return order[keep]
+    return radius
 
 
 def sample_max3(sm: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:

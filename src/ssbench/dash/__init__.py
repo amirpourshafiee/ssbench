@@ -2,10 +2,9 @@
 import os
 import numpy as np
 
-try:
-    from . import _dash
-except ImportError as e:
-    raise ImportError("the DASH extension is not built; run scripts/build_dash.sh (x86-64 with AVX2 only)") from e
+from ..native import core
+from ..native import threads as _threads
+from . import pure
 from .layout import LAYOUTS
 HERE = os.path.dirname(__file__)
 DEFAULT_MODEL = os.path.join(HERE, "model.npz")
@@ -13,9 +12,12 @@ MODEL_3D = os.path.join(HERE, "model_3d.npz")  # upright photos: projection and 
 
 class DASH:
     """detect_and_compute(gray uint8) -> (keypoints [n x 5: x, y, sigma, angle, response], kind [n], int8 descriptors)."""
-    def __init__(self, max_keypoints=0, model=DEFAULT_MODEL, pool=0, **kw):
-        """pool > 0 detects pool * max_keypoints candidates and keeps those the model's learned scorer ranks highest."""
-        self.e = _dash.Extractor(); p = self.e.params; p.max_keypoints = max_keypoints
+    def __init__(self, max_keypoints=0, model=DEFAULT_MODEL, pool=0, backend=None, **kw):
+        """pool > 0 detects pool * max_keypoints candidates and keeps those the model's learned scorer ranks highest.
+        backend: "native" (C++), "python", or None for C++ when it is built."""
+        if backend == "native" and core is None: raise ImportError("the C++ extension is not built; run scripts/build_native.sh")
+        self.backend = backend or ("python" if core is None else "native")
+        self.e = (core if self.backend == "native" else pure).Extractor(); p = self.e.params; p.max_keypoints = max_keypoints
         if model is not None and not isinstance(model, dict): model = dict(np.load(model))
         if model:
             for k, v in model.items():
@@ -32,7 +34,24 @@ class DASH:
     def timing(self): return self.e.timing()
 
 def match(d1, d2, kind1=None, kind2=None, ratio=0.9, norm2=512.0**2, threads=1):
-    """Mutual nearest neighbours with Lowe's ratio test. Returns (m x 2 indices, m ratios)."""
-    a, b, r = _dash.match(d1.astype(np.int16), kind1, d2.astype(np.int16), kind2, norm2, threads)
-    k = r < ratio
-    return np.stack([a[k], b[k]], 1), r[k]
+    """Mutual nearest neighbours with Lowe's ratio test, for vectors of one shared norm. Returns (m x 2 indices, m ratios)."""
+    from ..matching import match_kinds
+
+    a, b, r = match_kinds(d1, d2, ratio, kind1, kind2, norm2, threads)
+    return np.stack([a, b], 1), r
+
+
+class DashPairMatcher:
+    """Matches two photos directly. The rotation between them is found once per pair, so photos may be turned by any angle.
+
+    angle=None finds it by voting: the strongest `votes` keypoints are matched with per-keypoint orientations, and the most common
+    angle difference wins. angle=<radians> uses a known rotation (from gravity, say); angle=0 assumes upright photos.
+    """
+    def __init__(self, max_keypoints=8192, model=DEFAULT_MODEL, pool=0, ratio=0.8, votes=2048, threshold=0.004, threads=None, backend=None):
+        kw = dict(model=model, pool=pool, threshold=threshold, threads=threads or _threads(), backend=backend)
+        self.a, self.b, self.pool, self.ratio, self.votes = DASH(max_keypoints, **kw), DASH(max_keypoints, **kw), pool, ratio, votes
+    def match(self, img0, img1, angle=None):
+        """gray uint8 images -> (matched points in img0, in img1, info)."""
+        f = (core if self.a.backend == "native" else pure).match_pair
+        k0, k1, i, j, r, ang, share = f(self.a.e, self.b.e, np.ascontiguousarray(img0), np.ascontiguousarray(img1), self.pool, self.ratio, self.votes, angle)
+        return k0[i, :2], k1[j, :2], dict(rotation_deg=float(np.degrees(ang)), vote_share=float(share), ratios=r, n_keypoints=(len(k0), len(k1)))

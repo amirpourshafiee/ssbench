@@ -5,5 +5,5 @@ numpy
 scikit-image
 pillow
 pytest
-pybind11  # only to build the optional DASH extension
+pybind11  # only to build the optional C++ core (scripts/build_native.sh)
 OpenEXR  # only to train DASH on posed scenes

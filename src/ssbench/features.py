@@ -5,7 +5,7 @@ rootsift : same detections, descriptor L1-normalized then square-rooted (Arandje
 disk     : learned detector and descriptor (kornia port of DISK, trained with reinforcement learning on MegaDepth).
 aliked   : learned detector and descriptor (kornia port of ALIKED, n16 variant, differentiable keypoint detection).
 dash     : det-Hessian detector on an aliasing-safe pyramid, gradient histograms at 3 support sizes, learned linear projection
-           (C++, needs scripts/build_dash.sh). dash_rootsift: DASH keypoints with RootSIFT descriptors, usable by LightGlue-SIFT.
+           (C++ through scripts/build_native.sh, else a slow NumPy version). dash_rootsift: DASH keypoints with RootSIFT descriptors, usable by LightGlue-SIFT.
 """
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ class DashExtractor:
     name = "dash"
 
     def __init__(self, max_kpts: int = 2048, threshold: float = 0.004, upright: bool = False, trained_3d: bool = False):
-        from .dash import DASH, DEFAULT_MODEL, MODEL_3D  # imported here so the rest of ssbench works without the compiled extension
+        from .dash import DASH, DEFAULT_MODEL, MODEL_3D
 
         self.max_kpts = max_kpts
         self.name = "dash3d" if trained_3d else "dash_upright" if upright else self.name

@@ -13,6 +13,7 @@ redistribute anything.
 | [DISK](https://github.com/cvlab-epfl/disk) | detector and descriptor, loaded through kornia | Apache-2.0 (per the LightGlue README) |
 | [kornia](https://github.com/kornia/kornia) | model loading, KeyNet, AffNet, HardNet, DeDoDe and others | Apache-2.0 (package metadata); each pretrained model it downloads may carry its own licence, see kornia's documentation |
 | OpenCV (`opencv-python-headless`), PyTorch, NumPy, scikit-image, pytest | libraries | Apache-2.0, Apache-2.0 and others, BSD-3-Clause, BSD, MIT (package metadata) |
+| [SIMDe](https://github.com/simd-everywhere/simde) | translates the AVX2 code for ARM; downloaded by `scripts/build_native.sh` on ARM only, not stored here | MIT |
 
 ## Weights in this repository
 

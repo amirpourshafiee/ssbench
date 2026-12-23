@@ -3,3 +3,4 @@ work/
 __pycache__/
 .pytest_cache/
 *.so
+native/simde/

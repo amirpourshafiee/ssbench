@@ -1,7 +1,7 @@
 # ssbench: what actually improves on SIFT?
 
 A tested benchmark of SIFT (Scale-Invariant Feature Transform) against learned local features (ALIKED, DISK, LightGlue) for
-two-view pose estimation on MegaDepth-1500, followed by eight rounds of experiments on rotation, scale robustness and speed, run on a
+two-view pose estimation on MegaDepth-1500, followed by nine rounds of experiments on rotation, scale robustness and speed, run on a
 2-core CPU. Negative results are reported with the same care as positive ones.
 
 ## Results in one page
@@ -32,8 +32,9 @@ The failures are large zoom-ins, where the zoomed image has little detail left.
 **5. DASH: a CPU feature that beats ALIKED with the ratio test, not with LightGlue.** DASH is a C++ feature added in rounds seven and eight.
 For upright photos with 8192 keypoints it scores 57.8 AUC@5 on MegaDepth-1500, against 54.7 for ALIKED at its best setting (+3.1 [+2.2, +4.2]). On ScanNet-1500,
 used for no choice, it scores 13.9 against 12.0 (+1.9 [+1.1, +2.8]). These are means over 5 match orders, which matter: one order moves a score by up to
-about 1 point. At an equal 2048 keypoints on MegaDepth the two are level. A pair takes 0.7 s on 2 cores, against 5 s.
-ALIKED + LightGlue (63.5) stays ahead. The rotation-invariant version of DASH scores 47.7.
+about 1 point. At an equal 2048 keypoints on MegaDepth the two are level. A pair takes 0.2 s on 2 cores, against 5 s.
+ALIKED + LightGlue (63.5) stays ahead. For photos turned by any angle, `DashPairMatcher` finds
+one rotation per pair and scores the same as on upright photos (58.4, all 1500 pairs).
 
 ## What did not work (details in the experiment log)
 
@@ -60,6 +61,15 @@ img0, _ = load_image("photo0.jpg", 640)
 img1, _ = load_image("photo1.jpg", 640)
 k0, k1, info = RotationRobustMatcher().match(img0, img1)   # matched pixels in each image; any in-plane rotation
 print(info)  # chosen rotation, match count
+```
+
+Without a neural network, on a CPU, for photos at any in-plane angle:
+
+```python
+import cv2
+from ssbench.dash import DashPairMatcher   # first: pip install pybind11 && bash scripts/build_native.sh
+
+k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("photo1.jpg", 0))
 ```
 
 `RotationRobustMatcher(steer=False)` uses the full 4-way rotation search instead of steer2.
@@ -91,10 +101,11 @@ print(info)  # chosen rotation, match count
 | `src/ssbench/pipeline.py` | the best pipeline as one class |
 | `src/ssbench/bench_megadepth.py`, `bench_rotated.py`, `bench_synth.py` | the benchmarks |
 | `src/ssbench/finetune.py`, `steerer.py`, `detector.py`, `refine.py`, `diagnose.py` | the experiments |
-| `src/ssbench/dash/`, `native/dash/` | the DASH feature; optional, build with `scripts/build_dash.sh` (needs g++, pybind11 and an AVX2 CPU; no ARM version) |
+| `src/ssbench/dash/` | the DASH feature and `DashPairMatcher` |
+| `native/`, `scripts/build_native.sh` | optional C++ core for DASH and the slow numeric loops (needs a C++17 compiler and pybind11). Without it, everything runs in Python |
 | `checkpoints/` | fine-tuned weights (v1 to v3) and fitted steerers |
 | `results/` | raw per-pair results (JSON), reports and figures |
-| `docs/experiments.md` | **the full experiment log**: all eight rounds, every table, and the commands that reproduce them |
+| `docs/experiments.md` | **the full experiment log**: all nine rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
 Tests: `PYTHONPATH=src:tests python -m pytest -q`. Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`

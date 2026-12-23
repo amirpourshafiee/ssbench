@@ -1,4 +1,4 @@
-# ssbench experiment log: eight rounds, with every table
+# ssbench experiment log: nine rounds, with every table
 
 This is the full record behind the [front-page README](../README.md): methods, every result table, failed attempts, and the commands that reproduce them. Paths are relative to the repository root unless they are links.
 
@@ -655,6 +655,43 @@ ScanNet +1.9 [+1.1, +2.8] (13.9 against 12.0). Use these. The effect is larger o
 Caveats: MegaDepth-1500 informed the upright and budget choices, so ScanNet is the clean test. ALIKED's 2048 and default-threshold 8192 rows here are cut from one low-threshold extraction; its 2048 score (54.9) is close to the 54.6 stored in the full run.
 Reports: `results/dash3d_report.md`, `results/dash3d_timing.json`.
 
+## Round nine: one rotation per photo pair, and a C++ core
+
+**One rotation per pair** (`DashPairMatcher`). Upright DASH beats rotation-invariant DASH, but only on upright photos. Two photos differ by roughly one in-plane rotation, so it is enough to find that one angle:
+match the 2048 strongest keypoints with per-keypoint orientations, let the angle differences vote, then describe the first photo at 0 and the second at the voted angle.
+All 1500 MegaDepth pairs, second photo turned by a random angle, mean over 3 match orders:
+
+| DASH, AUC@5 | second photo turned | second photo as taken |
+|---|---|---|
+| one orientation per keypoint, 8192 | 56.7 | not run |
+| **one rotation per pair, 8192** | **58.4** | 57.7 |
+| assumed upright, 8192 | not run | 57.5 |
+| one orientation per keypoint, 2048 | 46.9 | not run |
+| **one rotation per pair, 3D-trained, 2048** | **55.3** | not run |
+| assumed upright, 3D-trained, 2048 | not run | 55.3 |
+
+- Against one orientation per keypoint: +8.4 [+7.1, +9.7] at 2048, +1.7 [+0.8, +2.5] at 8192.
+- Turned photos cost nothing measurable: +0.0 [-0.9, +0.9] at 2048 against upright photos. On photos that are upright anyway, finding the angle costs nothing either: +0.2 [-0.6, +1.0].
+- The voted angle is within 15 degrees of the true turn on 99.3% of pairs, and does as well as being told the turn (+0.6 [-0.2, +1.5]).
+- The turn is a pure in-plane rotation of one photo. ALIKED was not run on these 1500 turned pairs. MegaDepth-1500 informed earlier DASH choices. Report: `results/pair_rotation_report.md`.
+
+**C++ core** (`native/`, `src/ssbench/_native`). Profiling chose what to port. Pose estimation was already C++ in OpenCV and the networks already run in PyTorch, so they were left alone.
+Every ported function keeps its Python version, used when the extension is not built or `SSBENCH_NATIVE=0`, and tests hold the two together. DASH itself now has a NumPy version (`dash/pure.py`).
+2 CPU cores:
+
+| | Python | C++ | |
+|---|---|---|---|
+| ratio matching, 2048 x 2048 | 28 ms | 6.3 ms | 4.5x |
+| ratio matching, 8192 x 8192 | 485 ms | 108.8 ms | 4.5x |
+| match refinement, 700 matches | 80 ms | 5.3 ms | 15x |
+| bootstrap, 2000 x 1500 errors | 138 ms | 19.7 ms | 7.0x |
+| nearest points, 2048 x 2048 | 117 ms | 3.3 ms | 36x |
+| point spreading (ANMS), 8000 | 299 ms | 2.6 ms | 117x |
+| crowding counts, 8000 | 26 ms | 2.6 ms | 10.0x |
+| whole DASH pair, 8192 keypoints, 1600 px | 680 ms (C++ features, PyTorch matching) | 215 ms, or 243 ms with the rotation search | 3.2x |
+
+ARM: the AVX2 code builds for Apple silicon and ARM Linux through SIMDe. It was cross-compiled for both, and an ARM Linux binary run under emulation gave the same keypoints as x86. It has not been run on a real Mac.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -734,7 +771,7 @@ python scripts/summarize_detector_ablation.py results/diagnose_ziggurat.json
 SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors alikedzig_full__alikedft_rot5 --modes tta4 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_zig_full.json
 # round six: post-match refinement, development then fresh pairs
 SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors aliked_rot alikedhyb_aliked_rot__alikedft_aliked_rot5 --modes tta4 --refine refL refG --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_refine_learned.json
-# round seven: DASH (build once with scripts/build_dash.sh; x86-64 with AVX2)
+# round seven: DASH (build once with scripts/build_native.sh)
 FULL="--root <dir> --n-pairs 0 --max-side 1600 --max-kpts 2048 --cache-dir work/feat_cache --resume --magsac-thresholds 0.25 0.5 1.0 2.0 --ransac-thresholds 0.5 1.0 2.0"
 PYTHONPATH=src python -m ssbench.bench_megadepth $FULL --out results/md1500_full_1600_dash.json --configs rootsift+ratio0.8 rootsift+ratio0.9 dash+ratio0.8 dash+ratio0.9 dash_rootsift+ratio0.8 dash_rootsift+lightglue
 PYTHONPATH=src python scripts/report_dash.py --root <dir>
@@ -747,6 +784,9 @@ PYTHONPATH=src python -m ssbench.dash_train extract --scenes <posed scenes> --ou
 # --max-kpts 2048 --configs dash_upright+ratio0.8 dash3d+ratio0.8 aliked+ratio0.8 ... --out results/md1500_upright_2048.json (and ratio0.9); --max-kpts 8192 --out results/md1500_budget_8192.json
 # ScanNet-1500: --root <scannet1500> --max-side 640 --max-kpts 2048 --out results/scannet1500_640_dash.json
 PYTHONPATH=src python scripts/report_dash3d.py --root <dir> && PYTHONPATH=src python scripts/time_dash3d.py --root <dir>
+# round nine: one rotation per pair, and C++ against Python timing
+PYTHONPATH=src python -m ssbench.bench_pair_rotation --root <dir> --out results/pair_rotation.json
+PYTHONPATH=src python scripts/time_native.py --root <dir>
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```

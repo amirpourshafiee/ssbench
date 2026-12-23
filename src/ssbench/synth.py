@@ -15,6 +15,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from .geometry import nearest_points
+
 CATEGORIES = ("scale", "rotation", "viewpoint", "illumination")
 
 
@@ -171,9 +173,7 @@ def repeatability(kpts0, kpts1, H_gt, w, h, thr: float = 3.0) -> float:
     a, b = p0[in1], kpts1[in0].astype(np.float64)
     if len(a) == 0 or len(b) == 0:
         return 0.0
-    d = np.linalg.norm(a[:, None, :] - b[None, :, :], axis=2)
-    nn_ab = d.argmin(axis=1)
-    nn_ba = d.argmin(axis=0)
+    nn_ab, nn_ba, dist = nearest_points(a, b)
     mutual = nn_ba[nn_ab] == np.arange(len(a))
-    close = d[np.arange(len(a)), nn_ab] < thr
+    close = dist < thr
     return float((mutual & close).sum() / min(len(a), len(b)))
