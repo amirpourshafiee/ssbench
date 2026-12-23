@@ -36,7 +36,8 @@ from .metrics import bootstrap_auc, pose_auc
 from .rotation_tta import extract_variants, match_best_variant, rotate_image, search_pair
 
 THRESHOLDS_PX = (0.125, 0.25, 0.5, 1.0, 2.0)  # MAGSAC++ inlier thresholds in pixels (of the resized image)
-INVARIANT = ("sift", "rootsift")
+INVARIANT = ("sift", "rootsift", "dash")
+INVARIANT_RATIO = {"dash": 0.9}  # chosen on DASH development pairs; the others keep Lowe's 0.8
 SIM_SCALES = (1.0, 0.71, 0.5, 0.35, 0.25)  # shrink factors tried on either image; 2 to 4x zooms need 0.5 to 0.25
 
 
@@ -52,7 +53,8 @@ def correct_variant(base_angle: float, n_rot: int = 4) -> int:
 def matcher_table(ext_name: str, lg_cache: dict) -> dict:
     """name -> function(f0, f1) returning match indices."""
     if ext_name in INVARIANT:
-        return {"ratio0.8": lambda a, b: match_ratio_mnn(a.descriptors, b.descriptors, ratio=0.8)}
+        r = INVARIANT_RATIO.get(ext_name, 0.8)
+        return {f"ratio{r}": lambda a, b: match_ratio_mnn(a.descriptors, b.descriptors, ratio=r)}
     out = {"ratio0.9": lambda a, b: match_ratio_mnn(a.descriptors, b.descriptors, ratio=0.9)}
     fam = lightglue_family(ext_name)
     if fam is not None:
