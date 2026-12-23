@@ -617,7 +617,7 @@ Reports: `results/md1500_full_1600_dash_report.md`, `results/rot_md_fresh_dash_r
 
 ## Round eight: closing the gap to ALIKED
 
-A diagnosis on 180 pairs (1024 px) came first. ALIKED's descriptor on DASH keypoints scored no better than DASH's own (46.0 against 47.3), so the gap was in which keypoints are kept, not in how they are described.
+A diagnosis on 180 pairs (1024 px) came first. ALIKED's descriptor on DASH keypoints scored no better than DASH's own (46.0 against 47.3), which I read as a gap in which keypoints are kept. That reading is weak: ALIKED's descriptor was only ever trained on its own keypoints.
 Dropping orientation and raising the budget both helped. Three changes were then tested in full:
 
 1. **`dash_upright`**: no orientation. It assumes upright photos, as ALIKED does, and gives up rotation invariance.
@@ -647,6 +647,10 @@ ScanNet-1500 (indoor) was scored once at the end and influenced no choice. Every
 | DASH upright, 8192 | 72 ms | 537 ms | 0.7 s |
 | DASH 3D-trained, 2048 | 58 ms | 29 ms | 0.15 s |
 | ALIKED, 2048 | 2462 ms | 30 ms | 5.0 s |
+
+**Correction: match order matters.** MAGSAC++ samples matches by index, so reordering the same matches changes the score, by a standard deviation of 0.3 to 0.8 points on 1500 pairs.
+The tables above use one order. Averaged over 5 shuffled orders, the leads over ALIKED shrink: MegaDepth best against best +3.1 [+2.2, +4.2] (57.8 against 54.7), MegaDepth at 2048 +1.1 [-0.0, +2.2],
+ScanNet +1.9 [+1.1, +2.8] (13.9 against 12.0). Use these. The effect is larger on the 60-pair rotation tables of earlier rounds, which were not re-run. See `results/match_order.md`.
 
 Caveats: MegaDepth-1500 informed the upright and budget choices, so ScanNet is the clean test. ALIKED's 2048 and default-threshold 8192 rows here are cut from one low-threshold extraction; its 2048 score (54.9) is close to the 54.6 stored in the full run.
 Reports: `results/dash3d_report.md`, `results/dash3d_timing.json`.

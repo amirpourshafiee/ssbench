@@ -30,8 +30,9 @@ The failures are large zoom-ins, where the zoomed image has little detail left.
 ![Large zoom](results/figures/final_scale.png)
 
 **5. DASH: a CPU feature that beats ALIKED with the ratio test, not with LightGlue.** DASH is a C++ feature added in rounds seven and eight.
-For upright photos with 8192 keypoints it scores 58.9 AUC@5 on MegaDepth-1500, against ALIKED's best of 54.9 (+4.0 [+2.4, +5.6]). On ScanNet-1500, used
-for no choice, it scores 14.2 against 11.9 (+2.4 [+1.3, +3.6]). A pair takes 0.7 s on 2 cores, against 5 s. At an equal 2048 keypoints on MegaDepth the two are level.
+For upright photos with 8192 keypoints it scores 57.8 AUC@5 on MegaDepth-1500, against 54.7 for ALIKED at its best setting (+3.1 [+2.2, +4.2]). On ScanNet-1500,
+used for no choice, it scores 13.9 against 12.0 (+1.9 [+1.1, +2.8]). These are means over 5 match orders, which matter: one order moves a score by up to
+about 1 point. At an equal 2048 keypoints on MegaDepth the two are level. A pair takes 0.7 s on 2 cores, against 5 s.
 ALIKED + LightGlue (63.5) stays ahead. The rotation-invariant version of DASH scores 47.7.
 
 ## What did not work (details in the experiment log)
