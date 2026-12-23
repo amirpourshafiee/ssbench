@@ -173,18 +173,19 @@ def test_everything_works_without_the_extension():
     subprocess.run([sys.executable, "-c", code], check=True, env=env, timeout=120)
 
 
-def _child(q):
-    q.put(len(DASH(200, threads=2).detect_and_compute(scene())[0]))
+def _child(q, im):
+    q.put(len(DASH(200, threads=2).detect_and_compute(im)[0]))
 
 
 @needs_core
 def test_thread_pool_survives_fork():
     import multiprocessing as mp
 
-    DASH(200, threads=2).detect_and_compute(scene())  # starts the pool in the parent
+    im = scene()  # made here: OpenCV itself must not be called in a forked process on macOS
+    DASH(200, threads=2).detect_and_compute(im)  # starts the pool in the parent
     ctx = mp.get_context("fork")
     q = ctx.Queue()
-    p = ctx.Process(target=_child, args=(q,))
+    p = ctx.Process(target=_child, args=(q, im))
     p.start()
     try:
         assert q.get(timeout=30) == 200

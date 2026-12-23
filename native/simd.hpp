@@ -7,3 +7,6 @@
 #include "simde/x86/avx2.h"
 #include "simde/x86/fma.h"
 #endif
+#if defined(__ARM_NEON) && defined(__aarch64__)
+#include <arm_neon.h>
+#endif
