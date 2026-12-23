@@ -6,3 +6,4 @@ scikit-image
 pillow
 pytest
 pybind11  # only to build the optional DASH extension
+OpenEXR  # only to train DASH on posed scenes

@@ -1,4 +1,4 @@
-# ssbench experiment log: seven rounds, with every table
+# ssbench experiment log: eight rounds, with every table
 
 This is the full record behind the [front-page README](../README.md): methods, every result table, failed attempts, and the commands that reproduce them. Paths are relative to the repository root unless they are links.
 
@@ -615,6 +615,42 @@ Median time per image on a 2-core CPU, 2048 keypoints (`results/dash_timing.json
 There are no LightGlue weights for the DASH descriptor. Training them is the obvious next experiment and needs a GPU.
 Reports: `results/md1500_full_1600_dash_report.md`, `results/rot_md_fresh_dash_report.md`, `results/synth_dash_report.md`.
 
+## Round eight: closing the gap to ALIKED
+
+A diagnosis on 180 pairs (1024 px) came first. ALIKED's descriptor on DASH keypoints scored no better than DASH's own (46.0 against 47.3), so the gap was in which keypoints are kept, not in how they are described.
+Dropping orientation and raising the budget both helped. Three changes were then tested in full:
+
+1. **`dash_upright`**: no orientation. It assumes upright photos, as ALIKED does, and gives up rotation invariance.
+2. **8192 keypoints** instead of 2048.
+3. **`dash3d`**: the projection refitted, and a small keypoint scorer (384 raw values + 6 context numbers, 64 hidden units) trained, on 40 posed MegaDepth scenes that are not in MegaDepth-1500 (32 to train, 8 to choose settings). DASH detects twice the budget and the scorer keeps half (`dash_train.py`).
+
+ScanNet-1500 (indoor) was scored once at the end and influenced no choice. Every method is shown at its better ratio threshold, 0.8 or 0.9.
+
+| AUC@5, ratio-test matching | MegaDepth, 2048 | MegaDepth, up to 8192 | ScanNet, 2048 |
+|---|---|---|---|
+| DASH upright | 51.5 | **58.9** | **14.2** |
+| DASH 3D-trained | **55.9** | 58.8 | 13.6 |
+| ALIKED, default threshold | 54.9 | 54.2 | 11.9 |
+| ALIKED, low threshold (fills the budget) | same keypoints | 51.8 | 11.3 |
+| DASH, round seven | 47.7 | not run | not run |
+| RootSIFT | 40.8 | not run | 10.8 |
+
+- **Best against best on MegaDepth:** DASH upright at 8192 beats ALIKED at 2048 by +4.0 [+2.4, +5.6].
+- **At an equal 2048 on MegaDepth:** level. `dash3d` is +1.1 [-0.6, +2.7] ahead of ALIKED; `dash_upright` is 3.3 behind [-5.1, -1.6].
+- **ScanNet:** DASH upright beats ALIKED by +2.4 [+1.3, +3.6].
+- **What each change gave on MegaDepth:** upright +3.9 [+2.4, +5.5]; 3D training +4.4 [+2.7, +5.9] at 2048 keypoints, nothing at 8192 (-0.1 [-1.5, +1.4]) and nothing on ScanNet (-0.6 [-1.6, +0.5]).
+- **By scene:** ALIKED is still ahead on scene 0015 at 2048 keypoints (66.6 against 61.4).
+- **ALIKED + LightGlue (63.5) is still ahead of every DASH variant on MegaDepth.**
+
+| 1600 px, 2-core CPU | extraction per image | matching per pair | full pair |
+|---|---|---|---|
+| DASH upright, 8192 | 72 ms | 537 ms | 0.7 s |
+| DASH 3D-trained, 2048 | 58 ms | 29 ms | 0.15 s |
+| ALIKED, 2048 | 2462 ms | 30 ms | 5.0 s |
+
+Caveats: MegaDepth-1500 informed the upright and budget choices, so ScanNet is the clean test. ALIKED's 2048 and default-threshold 8192 rows here are cut from one low-threshold extraction; its 2048 score (54.9) is close to the 54.6 stored in the full run.
+Reports: `results/dash3d_report.md`, `results/dash3d_timing.json`.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -702,6 +738,11 @@ PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extracto
 PYTHONPATH=src python -m ssbench.bench_rotated synth --extractors sift dash --categories scale --per-source 8 --seed 1 --out results/rot_synth_scale_dash.json
 PYTHONPATH=src python -m ssbench.bench_synth --per-source 6 --extractors sift dash --out results/synth_dash.json
 PYTHONPATH=src python scripts/time_dash.py --root <dir>
+# round eight: upright, larger budget, 3D-trained projection and scorer. Same flags as round seven, with --ransac-for none
+PYTHONPATH=src python -m ssbench.dash_train extract --scenes <posed scenes> --out <data> && PYTHONPATH=src python -m ssbench.dash_train fit --data <data> --out src/ssbench/dash/model_3d.npz
+# --max-kpts 2048 --configs dash_upright+ratio0.8 dash3d+ratio0.8 aliked+ratio0.8 ... --out results/md1500_upright_2048.json (and ratio0.9); --max-kpts 8192 --out results/md1500_budget_8192.json
+# ScanNet-1500: --root <scannet1500> --max-side 640 --max-kpts 2048 --out results/scannet1500_640_dash.json
+PYTHONPATH=src python scripts/report_dash3d.py --root <dir> && PYTHONPATH=src python scripts/time_dash3d.py --root <dir>
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```

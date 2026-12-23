@@ -46,6 +46,9 @@ struct Model {
   struct Box { int x, y0, y1; bool wide; };
   std::vector<Box> box;        // non-zero window of each cell, derived from pool
   void index_pool();
+  // Optional keypoint scorer: raw descriptor + 6 context numbers -> hidden ReLU layer -> score.
+  int s_hidden = 0;
+  std::vector<float> s_w1, s_b1, s_w2;  // hidden x (raw + 6), hidden, hidden
   int raw_dim() const { return (int)support.size() * cells * NO; }
 };
 
@@ -54,7 +57,7 @@ struct Level { int w = 0, h = 0, stride = 0; std::vector<float> buf;
   const float* row(int y) const { return buf.data() + (size_t)y * stride; }
   void resize(int W, int H) { w = W; h = H; stride = (W + 23) & ~7; size_t n = (size_t)stride * H + 16; if (buf.size() < n) buf.resize(n); } };
 
-struct Timing { double pyramid = 0, detect = 0, orient = 0, describe = 0; };
+struct Timing { double score = 0, pyramid = 0, detect = 0, orient = 0, describe = 0; };
 
 class Extractor {
  public:
@@ -65,6 +68,9 @@ class Extractor {
   void describe(const std::vector<KeyPoint>& k, float* out);
   // Same, quantised to int8 (scale 512, saturating). Requires a projection.
   void describe_i8(const std::vector<KeyPoint>& k, int8_t* out);
+  // Detects pool * max_keypoints candidates, keeps the max_keypoints that the scorer ranks highest, describes those.
+  // response is replaced by the learned score.
+  std::vector<KeyPoint> detect_describe_scored(const uint8_t* img, int w, int h, int stride, int pool, std::vector<int8_t>& desc);
   void build_pyramid(const uint8_t* img, int w, int h, int stride);
   float level_sigma(int o, int i) const;  // blur in octave pixels
   int octave_levels(int o) const { return prm.intervals + (o ? 0 : prm.extra); }  // detection levels

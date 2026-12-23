@@ -381,6 +381,45 @@ void Extractor::describe_i8(const std::vector<KeyPoint>& k, int8_t* out) {
   timing.describe = ms(t0);
 }
 
+static inline float dotf(const float* a, const float* b, int n) {
+  __m256 x = _mm256_setzero_ps(), y = x; int i = 0;
+  for (; i + 16 <= n; i += 16) { x = _mm256_fmadd_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i), x); y = _mm256_fmadd_ps(_mm256_loadu_ps(a + i + 8), _mm256_loadu_ps(b + i + 8), y); }
+  float s = hsum(_mm256_add_ps(x, y)); for (; i < n; i++) s += a[i] * b[i]; return s;
+}
+
+std::vector<KeyPoint> Extractor::detect_describe_scored(const uint8_t* img, int w, int h, int stride, int pool, std::vector<int8_t>& desc) {
+  const int N = prm.max_keypoints, R = mdl.raw_dim(), D = mdl.out_dim, C = R + 6, H = mdl.s_hidden;
+  prm.max_keypoints = N * pool; std::vector<KeyPoint> k = detect(img, w, h, stride); prm.max_keypoints = N;
+  auto t0 = clk::now(); const int n = (int)k.size();
+  // context: rank by response, and neighbours within 1.5 and 4.5 mean spacings (itself included)
+  std::vector<int> ord(n); std::iota(ord.begin(), ord.end(), 0);
+  std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return k[a].response > k[b].response; });
+  std::vector<float> rank(n); for (int i = 0; i < n; i++) rank[ord[i]] = (float)i / std::max(1, n - 1);
+  const float sp = std::sqrt((float)w * h / std::max(1, n)), r1 = 1.5f * sp, r2 = 4.5f * sp;
+  const int gw = (int)(w / r2) + 1, gh = (int)(h / r2) + 1; std::vector<std::vector<int>> cell(gw * gh);
+  auto cx = [&](float v, int m) { return clampi((int)(v / r2), 0, m - 1); };
+  for (int i = 0; i < n; i++) cell[cx(k[i].y, gh) * gw + cx(k[i].x, gw)].push_back(i);
+  std::vector<float> raw((size_t)n * (R + 8)), sc(n);
+#pragma omp parallel for schedule(static) num_threads(prm.threads) if (prm.threads > 1)
+  for (int i = 0; i < n; i++) {
+    int n1 = 0, n2 = 0; const int gx = cx(k[i].x, gw), gy = cx(k[i].y, gh);
+    for (int y = std::max(0, gy - 1); y <= std::min(gh - 1, gy + 1); y++) for (int x = std::max(0, gx - 1); x <= std::min(gw - 1, gx + 1); x++)
+      for (int j : cell[y * gw + x]) { const float dx = k[j].x - k[i].x, dy = k[j].y - k[i].y, d = dx * dx + dy * dy; n1 += d <= r1 * r1; n2 += d <= r2 * r2; }
+    float* v = &raw[(size_t)i * (R + 8)]; raw_desc(k[i], v);
+    v[R] = std::log(k[i].sigma); v[R + 1] = std::log(k[i].response + 1e-6f); v[R + 2] = std::log1p((float)n1); v[R + 3] = std::log1p((float)n2); v[R + 4] = rank[i]; v[R + 5] = k[i].kind == BRIGHT;
+    float s = 0; for (int q = 0; q < H; q++) s += mdl.s_w2[q] * std::max(0.f, dotf(v, &mdl.s_w1[(size_t)q * C], C) + mdl.s_b1[q]); sc[i] = s;
+  }
+  std::vector<int> id(n); std::iota(id.begin(), id.end(), 0); const int m = N > 0 ? std::min(N, n) : n;
+  std::partial_sort(id.begin(), id.begin() + m, id.end(), [&](int a, int b) { return sc[a] != sc[b] ? sc[a] > sc[b] : a < b; });
+  std::vector<KeyPoint> out(m); desc.resize((size_t)m * D);
+#pragma omp parallel num_threads(prm.threads) if (prm.threads > 1)
+  { std::vector<float> f(D);
+#pragma omp for schedule(static)
+    for (int i = 0; i < m; i++) { out[i] = k[id[i]]; out[i].response = sc[id[i]]; project(&raw[(size_t)id[i] * (R + 8)], f.data());
+      for (int d = 0; d < D; d++) desc[(size_t)i * D + d] = (int8_t)std::max(-127.f, std::min(127.f, std::nearbyint(f[d] * 512.f))); } }
+  timing.score = ms(t0); return out;
+}
+
 static inline int dot16(const int16_t* a, const int16_t* b, int n) {
   __m256i s = _mm256_setzero_si256(), t = s;
   for (int i = 0; i < n; i += 32) { s = _mm256_add_epi32(s, _mm256_madd_epi16(_mm256_loadu_si256((const __m256i*)(a + i)), _mm256_loadu_si256((const __m256i*)(b + i)))); t = _mm256_add_epi32(t, _mm256_madd_epi16(_mm256_loadu_si256((const __m256i*)(a + i + 16)), _mm256_loadu_si256((const __m256i*)(b + i + 16)))); }

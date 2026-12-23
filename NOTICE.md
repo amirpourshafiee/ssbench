@@ -21,6 +21,8 @@ distributed through kornia, trained with `aliked-n16` as the teacher. Treat them
 copyright notice with any redistribution. They are research checkpoints, not an endorsement of use for anything else.
 
 `src/ssbench/dash/model.npz` holds a linear projection fitted to DASH descriptors of 2,578 COCO val2017 photos. No image is included.
+`src/ssbench/dash/model_3d.npz` was fitted on 40 MegaDepth scenes (none from MegaDepth-1500), read from the Hugging Face copy `yslan/3dscene_megadepth`. No image is included.
+ScanNet-1500 is used for evaluation only and is subject to the ScanNet terms of use.
 
 ## Data (not included in this repository)
 

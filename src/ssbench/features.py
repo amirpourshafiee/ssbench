@@ -102,11 +102,13 @@ class DashExtractor:
 
     name = "dash"
 
-    def __init__(self, max_kpts: int = 2048, threshold: float = 0.004):
-        from .dash import DASH  # imported here so the rest of ssbench works without the compiled extension
+    def __init__(self, max_kpts: int = 2048, threshold: float = 0.004, upright: bool = False, trained_3d: bool = False):
+        from .dash import DASH, DEFAULT_MODEL, MODEL_3D  # imported here so the rest of ssbench works without the compiled extension
 
         self.max_kpts = max_kpts
-        self.dash = DASH(max_kpts, threshold=threshold, threads=torch.get_num_threads())
+        self.name = "dash3d" if trained_3d else "dash_upright" if upright else self.name
+        self.dash = DASH(max_kpts, model=MODEL_3D if trained_3d else DEFAULT_MODEL, pool=2 if trained_3d else 0, threshold=threshold,
+                         threads=torch.get_num_threads(), upright=upright)
 
     def _pack(self, k, desc, gray) -> Features:
         h, w = gray.shape
@@ -180,12 +182,12 @@ class DiskExtractor:
 class AlikedExtractor:
     """ALIKED (kornia port). `model_name` picks the pretrained weights; `checkpoint` overrides them with fine-tuned ones."""
 
-    def __init__(self, max_kpts: int = 2048, model_name: str = "aliked-n16", checkpoint=None, name: str = "aliked"):
+    def __init__(self, max_kpts: int = 2048, model_name: str = "aliked-n16", checkpoint=None, name: str = "aliked", detection_threshold: float = 0.2):
         from kornia.feature import ALIKED
 
         self.name = name
         self.max_kpts = max_kpts
-        self.model = ALIKED.from_pretrained(model_name)
+        self.model = ALIKED.from_pretrained(model_name, detection_threshold=detection_threshold)
         if checkpoint is not None:
             state = torch.load(checkpoint, map_location="cpu", weights_only=True)
             self.model.load_state_dict(state["model"] if "model" in state else state)
@@ -324,6 +326,12 @@ def get_extractor(name: str, max_kpts: int = 2048):
         return SiftExtractor(max_kpts, root=True)
     if name == "dash":
         return DashExtractor(max_kpts)
+    if name == "dash_upright":  # no orientation: assumes both photos are upright, as ALIKED does
+        return DashExtractor(max_kpts, upright=True)
+    if name == "dash3d":  # upright, with the projection and keypoint scorer trained on posed 3D pairs (dash_train.py)
+        return DashExtractor(max_kpts, threshold=0.002, upright=True, trained_3d=True)
+    if name == "aliked_low":  # low detection threshold, so that ALIKED can fill large keypoint budgets
+        return AlikedExtractor(max_kpts, name=name, detection_threshold=0.01)
     if name == "dash_rootsift":
         return DashRootSiftExtractor(max_kpts)
     if name == "disk":

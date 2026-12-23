@@ -120,3 +120,30 @@ def test_dash_is_treated_as_rotation_invariant_with_its_own_ratio():
 def test_lightglue_accepts_dash_keypoints(img):
     e = get_extractor("dash_rootsift", 400); g = np.repeat(img[..., None], 3, 2); a, b = e.extract(g), e.extract(np.roll(g, 7, 1)); m = LightGlueMatcher("sift").match(a, b)
     d = b.keypoints[m[:, 1]] - a.keypoints[m[:, 0]]; assert len(m) > 60 and np.median(d, 0) == pytest.approx([7, 0], abs=.3)
+
+
+def test_native_scorer_matches_the_training_code(img):
+    """The C++ scorer must pick the keypoints that the Python training code would pick."""
+    from ssbench.dash import MODEL_3D
+    from ssbench.dash_train import context, score, scorer_input
+
+    m = dict(np.load(MODEL_3D)); n = 250; o = dict(threshold=.002, upright=True)
+    k, t, d = DASH(n, model=MODEL_3D, pool=2, **o).detect_and_compute(img)
+    f = DASH(2 * n, model={a: b for a, b in m.items() if a not in ("mean", "proj")}, **o); q, u = f.detect(img); raw = f.describe(q, u)
+    s = score(m, scorer_input(raw, context(q, img.shape), u)); i = np.argsort(-s)[:n]
+    a, b = {tuple(np.round(x, 3)) for x in k[:, :3].tolist()}, {tuple(np.round(x, 3)) for x in q[i, :3].tolist()}
+    assert len(k) == n and len(a & b) >= .98 * n and np.allclose(np.sort(k[:, 4]) + m["s_b2"], np.sort(s[i]), atol=.005)  # the constant bias is dropped in C++
+    v = (raw[i[0]] - m["mean"]) @ m["proj"].T; assert np.abs(d[0] / 512 - np.clip(v / np.linalg.norm(v), -127 / 512, 127 / 512)).max() < 5e-3
+
+
+def test_upright_variants_ignore_orientation(img):
+    for name in ("dash_upright", "dash3d"):
+        f = get_extractor(name, 300).extract(np.repeat(img[..., None], 3, 2)); assert len(f) == 300 and (f.oris == 0).all()
+
+
+def test_transfer_recovers_a_known_plane_shift():
+    from ssbench.dash_train import transfer
+
+    K = np.array([[100., 0, 50], [0, 100, 40], [0, 0, 1]]); W1 = np.eye(4); W1[0, 3] = .2; d = np.full((80, 100), 2., np.float32); p = np.array([[30., 20], [95, 40]])
+    q, ok = transfer(p, d, d, K, np.eye(4), K, W1); np.testing.assert_allclose(q[0], [40, 20], atol=1e-6); assert ok.tolist() == [True, False]
+    near = d.copy(); near[20, 40] = 1.0; assert not transfer(p, d, near, K, np.eye(4), K, W1)[1][0]  # occluded
