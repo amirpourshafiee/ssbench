@@ -9,6 +9,19 @@ namespace core {
 static const float INF = std::numeric_limits<float>::max();
 
 // ---- descriptor matching: 6 x 16 dot-product kernel over B packed in panels of 16 columns
+#if defined(__ARM_NEON) && defined(__aarch64__)
+// Hand-written: the translated AVX2 loop keeps its accumulators in memory and is several times slower.
+template <int M>
+static inline void kernel(const float* const* a, const float* b, int dim, float* out) {
+  float32x4_t c[M][4]; for (int i = 0; i < M; i++) for (int j = 0; j < 4; j++) c[i][j] = vdupq_n_f32(0.f);
+  for (int d = 0; d < dim; d++) {
+    const float32x4_t b0 = vld1q_f32(b + 16 * d), b1 = vld1q_f32(b + 16 * d + 4), b2 = vld1q_f32(b + 16 * d + 8), b3 = vld1q_f32(b + 16 * d + 12);
+#pragma GCC unroll 6
+    for (int i = 0; i < M; i++) { const float32x4_t x = vld1q_dup_f32(a[i] + d); c[i][0] = vfmaq_f32(c[i][0], x, b0); c[i][1] = vfmaq_f32(c[i][1], x, b1); c[i][2] = vfmaq_f32(c[i][2], x, b2); c[i][3] = vfmaq_f32(c[i][3], x, b3); }
+  }
+  for (int i = 0; i < M; i++) for (int j = 0; j < 4; j++) vst1q_f32(out + 16 * i + 4 * j, c[i][j]);
+}
+#else
 template <int M>
 static inline void kernel(const float* const* a, const float* b, int dim, float* out) {
   __m256 c[M][2]; for (int i = 0; i < M; i++) c[i][0] = c[i][1] = _mm256_setzero_ps();
@@ -18,6 +31,7 @@ static inline void kernel(const float* const* a, const float* b, int dim, float*
   }
   for (int i = 0; i < M; i++) { _mm256_storeu_ps(out + 16 * i, c[i][0]); _mm256_storeu_ps(out + 16 * i + 8, c[i][1]); }
 }
+#endif
 
 void nearest(const float* A, int na, const float* B, int nb, int dim, float norm2, int threads, NN& o) {
   o.ab.assign(na, -1); o.ba.assign(nb, -1); o.d1.assign(na, INF); o.d2.assign(na, INF);
@@ -31,13 +45,26 @@ void nearest(const float* A, int na, const float* B, int nb, int dim, float norm
   std::vector<std::vector<float>> cd(T, std::vector<float>((size_t)np * 16, INF)); std::vector<std::vector<int>> ci(T, std::vector<int>((size_t)np * 16, -1));
   parallel_for(na, T, [&](int i0, int i1, int th) {
     float* CD = cd[th].data(); int* CI = ci[th].data(); alignas(32) float buf[6 * 16], ds[16];
-    const int PB = 8; const __m256 two = _mm256_set1_ps(-2.f), z = _mm256_setzero_ps();
+    const int PB = 8;
+#if !(defined(__ARM_NEON) && defined(__aarch64__))
+    const __m256 two = _mm256_set1_ps(-2.f), z = _mm256_setzero_ps();
+#endif
     for (int pb = 0; pb < np; pb += PB) for (int i = i0; i < i1; i += 6) {
       const int m = std::min(6, i1 - i); const float* a[6]; for (int k = 0; k < 6; k++) a[k] = A + (size_t)(i + std::min(k, m - 1)) * dim;
       for (int p = pb; p < std::min(np, pb + PB); p++) {
         kernel<6>(a, &pk[(size_t)p * 16 * dim], dim, buf);
         for (int k = 0; k < m; k++) {
-          const int r = i + k; const __m256 n = _mm256_set1_ps(nA[r]), lim = _mm256_set1_ps(o.d2[r]); int hit = 0;
+          const int r = i + k; int hit = 0;
+#if defined(__ARM_NEON) && defined(__aarch64__)
+          const float32x4_t n = vdupq_n_f32(nA[r]), lim = vdupq_n_f32(o.d2[r]); const int32x4_t rr = vdupq_n_s32(r); const uint32x4_t bits = {1, 2, 4, 8};
+          for (int h = 0; h < 4; h++) {
+            const int at = p * 16 + 4 * h;
+            const float32x4_t d = vmaxq_f32(vdupq_n_f32(0.f), vfmsq_n_f32(vaddq_f32(n, vld1q_f32(&nB[at])), vld1q_f32(buf + 16 * k + 4 * h), 2.f));
+            vst1q_f32(ds + 4 * h, d); hit |= (int)vaddvq_u32(vandq_u32(vcltq_f32(d, lim), bits)) << (4 * h);
+            const float32x4_t cur = vld1q_f32(CD + at); const uint32x4_t lt = vcltq_f32(d, cur); vst1q_f32(CD + at, vbslq_f32(lt, d, cur)); vst1q_s32(CI + at, vbslq_s32(lt, rr, vld1q_s32(CI + at)));
+          }
+#else
+          const __m256 n = _mm256_set1_ps(nA[r]), lim = _mm256_set1_ps(o.d2[r]);
           for (int h = 0; h < 2; h++) {
             const int at = p * 16 + 8 * h;
             const __m256 d = _mm256_max_ps(z, _mm256_fmadd_ps(two, _mm256_loadu_ps(buf + 16 * k + 8 * h), _mm256_add_ps(n, _mm256_loadu_ps(&nB[at]))));
@@ -46,6 +73,7 @@ void nearest(const float* A, int na, const float* B, int nb, int dim, float norm
             if (_mm256_movemask_ps(lt)) { _mm256_storeu_ps(CD + at, _mm256_blendv_ps(cur, d, lt));
               _mm256_storeu_si256((__m256i*)(CI + at), _mm256_blendv_epi8(_mm256_loadu_si256((const __m256i*)(CI + at)), _mm256_set1_epi32(r), _mm256_castps_si256(lt))); }
           }
+#endif
           while (hit) { const int j = __builtin_ctz(hit); hit &= hit - 1; const float v = ds[j]; if (p * 16 + j >= nb) break;
             if (v < o.d1[r]) { o.d2[r] = o.d1[r]; o.d1[r] = v; o.ab[r] = p * 16 + j; } else if (v < o.d2[r]) o.d2[r] = v; }
         }
