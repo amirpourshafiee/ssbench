@@ -693,6 +693,38 @@ Every ported function keeps its Python version, used when the extension is not b
 ARM: the AVX2 code builds for Apple silicon and ARM Linux through SIMDe, with a hand-written NEON loop for matching (the translated one was slower than PyTorch).
 All 286 tests pass on GitHub's Linux x86, Linux ARM and Apple silicon machines with PyTorch 2.15, and 233 pass with 53 skipped when the core is switched off. On the Mac, matching 8192 x 8192 takes 108 ms against 402 ms in PyTorch, and refinement 5 ms against 129 ms. These are single runs on shared machines.
 
+## Round ten: a local consistency filter (AdaLAM)
+
+The ratio test judges each match alone. AdaLAM (Cavalli et al., ECCV 2020) asks whether the matches around a confident one follow one local affine map, so good matches with a poor ratio survive.
+It has no learned weights. `src/ssbench/adalam.py`, C++ and NumPy versions; on 45 real pairs both kept exactly the matches that kornia's version keeps, and C++ was 4 to 5 times faster than kornia.
+
+**Choices.** 200 pairs of scene 0015, 8 variants. No setting beat the published ones by more than noise, so they are kept. Requiring kept matches to be mutual was best or close to best for every feature, so all features use that.
+The ratio threshold per feature also comes from these pairs. Everything below is a mean over 3 match orders.
+
+| AUC@5 | ratio test | AdaLAM | gain [95%] |
+|---|---|---|---|
+| **MegaDepth-1500, all pairs** | | | |
+| DASH upright, 8192 | 58.1 | **60.9** | +2.8 [+2.0, +3.7] |
+| DASH 3D-trained, 2048 | 56.2 | 57.0 | +0.9 [-0.2, +1.9] |
+| ALIKED, 2048 | 54.5 | 54.8 | +0.2 [-0.6, +1.1] |
+| RootSIFT, 2048 | 40.8 | 44.4 | +3.5 [+2.5, +4.6] |
+| **MegaDepth scene 0022 only (900 pairs, used for no choice in this round)** | | | |
+| DASH upright, 8192 | 52.9 | **55.6** | +2.8 [+1.5, +3.9] |
+| ALIKED, 2048 | 47.3 | 46.5 | -0.8 [-2.0, +0.4] |
+| ALIKED, low threshold, 8192 | 46.4 | 45.4 | -1.0 [-2.2, +0.2] |
+| **ScanNet-1500 (used for no choice)** | | | |
+| DASH upright, 2048 | 13.9 | **14.7** | +0.7 [-0.1, +1.5] |
+| DASH 3D-trained, 2048 | 13.6 | 13.8 | +0.2 [-0.5, +1.0] |
+| ALIKED, 2048 | 12.0 | 8.3 | -3.7 [-4.4, -2.9] |
+| RootSIFT, 2048 | 11.1 | 10.3 | -0.8 [-1.5, -0.0] |
+
+- DASH with AdaLAM against ALIKED's best score under any setting tried (picked on the test pairs, which favours ALIKED): +6.1 [+4.9, +7.2] on MegaDepth-1500, +2.7 [+1.7, +3.6] on ScanNet-1500.
+- **The filter needs many matches.** The clear gains are for DASH at 8192 keypoints and RootSIFT outdoors. Indoors at 640 px, with a median of 44 ALIKED matches, it removes too many. A looser fallback (ratio 0.9 when fewer than 8 survive) only moved ALIKED from 8.3 to 8.6.
+- In the shipped matcher (`DashPairMatcher(consistent=True)`, second photo turned at random, 1500 pairs): 58.4 to 60.5 at 8192 (+2.1 [+1.1, +3.0]) and 55.3 to 57.5 at 2048 with the 3D-trained model (+2.1 [+1.2, +3.1]).
+- That 2048 gain is larger than the +0.9 above on cached features. The two differ in the turn, in matching by blob sign, and in the filter's input, and I did not separate these.
+- Cost on 2 cores at 8192 keypoints: a pair goes from 195 to 210 ms. The filter alone, on 8192 synthetic matches: 587 ms in NumPy, 55 ms in C++.
+- ALIKED + LightGlue (63.5, one match order) is still ahead. Reports: `results/adalam_report.md`, `results/pair_rotation_report.md`.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -788,6 +820,9 @@ PYTHONPATH=src python scripts/report_dash3d.py --root <dir> && PYTHONPATH=src py
 # round nine: one rotation per pair, and C++ against Python timing
 PYTHONPATH=src python -m ssbench.bench_pair_rotation --root <dir> --out results/pair_rotation.json
 PYTHONPATH=src python scripts/time_native.py --root <dir>
+# round ten: AdaLAM filter, on features cached by bench_megadepth
+PYTHONPATH=src python -m ssbench.bench_adalam --root <dir> --cache work/feat_cache --scene 0022 --out results/adalam_md0022.json --variants "ratio 0.8" "ratio 0.9" "adalam" "adalam mutual" --configs dash_upright_1600_8192 aliked_1600_2048 dash3d_1600_2048 dash3d_1600_8192 aliked_low_1600_8192 rootsift_1600_2048
+PYTHONPATH=src python scripts/report_adalam.py results/adalam_md1500.json results/adalam_md0022.json results/adalam_scannet.json > results/adalam_report.md
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```

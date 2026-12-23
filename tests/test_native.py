@@ -157,6 +157,21 @@ def test_pair_matcher_finds_the_rotation(backend, model, pool, deg):
     assert len(known[0]) > .9 * len(p) and known[2]["vote_share"] == 1
 
 
+@pytest.mark.parametrize("model,pool", [(None, 0), (MODEL_3D, 2)])
+def test_pair_matcher_with_adalam(model, pool):
+    im = scene()
+    M = cv2.getRotationMatrix2D((280, 210), 37, .9)
+    M[:, 2] += [70, 140]
+    w = cv2.warpAffine(im, M, (700, 700), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REFLECT)
+    pairs = []
+    for backend in ["python"] + ["native"] * (native.core is not None):
+        kw = dict(model=model) if model else {}
+        p, q, _ = DashPairMatcher(500, pool=pool, backend=backend, threads=2, consistent=True, **kw).match(im, w)
+        assert len(p) > 100 and (np.linalg.norm(p @ M[:, :2].T + M[:, 2] - q, axis=1) < 3).mean() > .95
+        pairs.append({tuple(x) for x in np.round(p)})
+    assert len(pairs[0] & pairs[-1]) > .9 * len(pairs[0] | pairs[-1])
+
+
 @needs_core
 def test_thread_count_does_not_change_the_pair_result():
     a, b = scene(), scene(seed=0)[20:, 15:].copy()
@@ -194,7 +209,7 @@ def test_thread_pool_survives_fork():
 
 
 @pytest.mark.parametrize("backend", ["python", pytest.param("native", marks=needs_core)])
-@pytest.mark.parametrize("kw", [dict(), dict(model=MODEL_3D, pool=2)])
+@pytest.mark.parametrize("kw", [dict(), dict(model=MODEL_3D, pool=2), dict(consistent=True)])
 def test_blank_photo_gives_no_matches(backend, kw):
     m = DashPairMatcher(100, backend=backend, **kw)
     p, q, info = m.match(np.full((120, 140), 90, np.uint8), scene())
