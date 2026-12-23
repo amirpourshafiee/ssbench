@@ -690,7 +690,8 @@ Every ported function keeps its Python version, used when the extension is not b
 | crowding counts, 8000 | 26 ms | 2.6 ms | 10.0x |
 | whole DASH pair, 8192 keypoints, 1600 px | 680 ms (C++ features, PyTorch matching) | 215 ms, or 243 ms with the rotation search | 3.2x |
 
-ARM: the AVX2 code builds for Apple silicon and ARM Linux through SIMDe. It was cross-compiled for both, and an ARM Linux binary run under emulation gave the same keypoints as x86. It has not been run on a real Mac.
+ARM: the AVX2 code builds for Apple silicon and ARM Linux through SIMDe, with a hand-written NEON loop for matching (the translated one was slower than PyTorch).
+All 286 tests pass on GitHub's Linux x86, Linux ARM and Apple silicon machines with PyTorch 2.15, and 233 pass with 53 skipped when the core is switched off. On the Mac, matching 8192 x 8192 takes 108 ms against 402 ms in PyTorch, and refinement 5 ms against 129 ms. These are single runs on shared machines.
 
 ## Reading the results
 
