@@ -1,12 +1,14 @@
 """Full LightGlue training on DASH descriptors, on a rented GPU at modal.com (billed per second; needs an account).
 
   modal run scripts/modal_lightglue.py --check            one scene and 20 steps, to prove that everything works
+  SSBENCH_GPU= modal run scripts/modal_lightglue.py --check   the same without a GPU (Modal wants a payment method for any GPU)
   modal run --detach scripts/modal_lightglue.py           about 165 scenes, then the full training; continues from its checkpoint when interrupted
   modal volume get ssbench-lightglue ckpt.npz .           fetch the weights
   modal volume delete ssbench-lightglue                   stop paying for storage
 
 Posed MegaDepth scenes come from the Hugging Face copy yslan/3dscene_megadepth (109 GB; read one at a time, never all stored).
 """
+import os
 import subprocess
 from pathlib import Path
 
@@ -45,7 +47,7 @@ def features(scene, n_pairs, seed):
     return r
 
 
-@app.function(image=image, volumes={"/vol": vol}, gpu="A10", cpu=4, memory=32768, timeout=HOURS * 3600, retries=1)
+@app.function(image=image, volumes={"/vol": vol}, gpu=os.environ.get("SSBENCH_GPU", "A10") or None, cpu=4, memory=32768, timeout=HOURS * 3600, retries=1)
 def train(scenes, steps, batch, name):
     import json
 

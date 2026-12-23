@@ -745,7 +745,7 @@ LightGlue has no weights for DASH descriptors. Two steps, both on 32 MegaDepth s
 - The fine-tune gains +3.6 [+1.4, +5.9] over the head start. Against AdaLAM (+1.3 [-0.7, +3.4]) and against RootSIFT descriptors (+2.1 [-0.2, +4.6]) it is not separable.
 - ALIKED + LightGlue is still ahead by 4.3 [+1.7, +6.7]. Whether a full training closes that is open: 1,800 training pairs say nothing about where the curve ends.
 - These 300 pairs are easier than the full set, so compare only within the table.
-- `scripts/modal_lightglue.py` is the full run (about 165 scenes, 640,000 pairs, one 24 GB GPU). It has not been run.
+- `scripts/modal_lightglue.py` is the full run (about 165 scenes, 640,000 pairs, one 24 GB GPU). It has not been run. Its short check passed on Modal without a GPU (download, features, training, saved weights); with 17 training pairs its loss rises, which says nothing about the full run.
 
 ## Reading the results
 
