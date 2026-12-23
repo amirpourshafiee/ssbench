@@ -696,7 +696,7 @@ All 286 tests pass on GitHub's Linux x86, Linux ARM and Apple silicon machines w
 ## Round ten: a local consistency filter (AdaLAM)
 
 The ratio test judges each match alone. AdaLAM (Cavalli et al., ECCV 2020) asks whether the matches around a confident one follow one local affine map, so good matches with a poor ratio survive.
-It has no learned weights. `src/ssbench/adalam.py`, C++ and NumPy versions; on 45 real pairs both kept exactly the matches that kornia's version keeps, and C++ was 4 to 5 times faster than kornia.
+It has no learned weights. `src/ssbench/adalam.py`, C++ and NumPy versions; on 50 real pairs both kept exactly the matches that kornia's version keeps, and C++ was 4 to 5 times faster than kornia.
 
 **Choices.** 200 pairs of scene 0015, 8 variants. No setting beat the published ones by more than noise, so they are kept. Requiring kept matches to be mutual was best or close to best for every feature, so all features use that.
 The ratio threshold per feature also comes from these pairs. Everything below is a mean over 3 match orders.
