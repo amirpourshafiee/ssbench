@@ -2,6 +2,7 @@
 
   modal run scripts/modal_lightglue.py --check            one scene and 20 steps, to prove that everything works
   SSBENCH_GPU= modal run scripts/modal_lightglue.py --check   the same without a GPU (Modal wants a payment method for any GPU)
+  modal run scripts/modal_lightglue.py --bench            speed and memory at the real batch size, after --check
   modal run --detach scripts/modal_lightglue.py           about 165 scenes, then the full training; continues from its checkpoint when interrupted
   modal volume get ssbench-lightglue ckpt.npz .           fetch the weights
   modal volume delete ssbench-lightglue                   stop paying for storage
@@ -58,11 +59,45 @@ def train(scenes, steps, batch, name):
     vol.commit()
 
 
+@app.function(image=image, volumes={"/vol": vol}, gpu=os.environ.get("SSBENCH_GPU", "A10") or None, cpu=4, memory=32768, timeout=900)
+def speed(batch):
+    """Seconds per step and peak memory of real training steps, and seconds to load a batch, on the pairs that the check left behind."""
+    import time
+
+    import torch
+
+    from ssbench import lg_train as L
+
+    T = L.Pairs("/vol/data", TRAIN_KPTS, True)
+    T.idx = T.idx * (1 + 8 * batch * 4 // len(T.idx))
+    dl = iter(torch.utils.data.DataLoader(T, batch, shuffle=True, num_workers=4))
+    next(dl)
+    t = time.time()
+    B = [next(dl) for _ in range(12)]
+    load = (time.time() - t) / 12
+    m = L.new_model().cuda().requires_grad_(True)
+    opt = torch.optim.AdamW(m.parameters(), 1e-6)
+    for i in range(40):
+        if i == 10:
+            torch.cuda.synchronize()
+            t = time.time()
+        b = L.to(B[i % 12], "cuda")
+        with torch.autocast("cuda", torch.bfloat16):
+            o = L.forward(m, b)
+        L.total_loss(o, b["gt0"], b["gt1"]).backward()
+        opt.step()
+        opt.zero_grad(set_to_none=True)
+    torch.cuda.synchronize()
+    return dict(gpu=torch.cuda.get_device_name(), batch=batch, s_per_step=(time.time() - t) / 30, load_s=load, peak_gb=torch.cuda.max_memory_allocated() / 1e9)
+
+
 @app.local_entrypoint()
-def main(check: bool = False):
+def main(check: bool = False, bench: bool = False):
     import json
     import urllib.request
 
+    if bench:
+        return print(speed.remote(BATCH))
     if check:
         print(features.remote("0016", 40, 0), features.remote("0102", 40, 1))
         # one scene to train on, and the rest of the list is there only to fill the validation split
