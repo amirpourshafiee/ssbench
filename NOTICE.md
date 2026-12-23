@@ -24,6 +24,7 @@ copyright notice with any redistribution. They are research checkpoints, not an 
 
 `src/ssbench/dash/model.npz` holds a linear projection fitted to DASH descriptors of 2,578 COCO val2017 photos. No image is included.
 `src/ssbench/dash/model_3d.npz` was fitted on 40 MegaDepth scenes (none from MegaDepth-1500), read from the Hugging Face copy `yslan/3dscene_megadepth`. No image is included.
+`src/ssbench/dash/lightglue_warm.npz` is a linear map from DASH to RootSIFT descriptors, fitted on 150 photos of the same MegaDepth scenes. LightGlue weights trained with `lg_train` derive from LightGlue (Apache-2.0).
 ScanNet-1500 is used for evaluation only and is subject to the ScanNet terms of use.
 
 ## Data (not included in this repository)

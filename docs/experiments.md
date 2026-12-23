@@ -725,6 +725,28 @@ The ratio threshold per feature also comes from these pairs. Everything below is
 - Cost on 2 cores at 8192 keypoints: a pair goes from 195 to 210 ms. The filter alone, on 8192 synthetic matches: 587 ms in NumPy, 55 ms in C++.
 - ALIKED + LightGlue (63.5, one match order) is still ahead. Reports: `results/adalam_report.md`, `results/pair_rotation_report.md`.
 
+## Round eleven: LightGlue on DASH descriptors, a small CPU run
+
+LightGlue has no weights for DASH descriptors. Two steps, both on 32 MegaDepth scenes outside MegaDepth-1500 (`src/ssbench/lg_train.py`):
+
+1. **Head start, no training.** A least-squares map from DASH to upright RootSIFT descriptors (81% of the variance on photos left out) goes in front of LightGlue-SIFT. On validation scenes, recall of true matches rises from 24% to 79%.
+2. **Small fine-tune.** 450 steps of 4 pairs, 1024 keypoints, loss on the last layer only, about 1.5 hours on 2 CPU cores. Validation loss 2.46, 1.96, 1.71, 1.64 at steps 0, 150, 300, 450: slowing, but not flat.
+
+300 MegaDepth-1500 pairs (every fifth), 2048 keypoints, mean over 3 match orders:
+
+| | AUC@5 / 10 / 20 |
+|---|---|
+| DASH 3D-trained + AdaLAM | 60.0 / 74.1 / 83.5 |
+| DASH 3D-trained + LightGlue, head start only | 57.7 / 72.7 / 82.7 |
+| **DASH 3D-trained + LightGlue, small fine-tune** | **61.3 / 75.7 / 85.0** |
+| DASH keypoints with RootSIFT + stock LightGlue-SIFT | 59.2 / 73.8 / 83.8 |
+| ALIKED + stock LightGlue | 65.6 / 78.5 / 86.8 |
+
+- The fine-tune gains +3.6 [+1.4, +5.9] over the head start. Against AdaLAM (+1.3 [-0.7, +3.4]) and against RootSIFT descriptors (+2.1 [-0.2, +4.6]) it is not separable.
+- ALIKED + LightGlue is still ahead by 4.3 [+1.7, +6.7]. Whether a full training closes that is open: 1,800 training pairs say nothing about where the curve ends.
+- These 300 pairs are easier than the full set, so compare only within the table.
+- `scripts/modal_lightglue.py` is the full run (about 165 scenes, 640,000 pairs, one 24 GB GPU). It has not been run.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -823,6 +845,11 @@ PYTHONPATH=src python scripts/time_native.py --root <dir>
 # round ten: AdaLAM filter, on features cached by bench_megadepth
 PYTHONPATH=src python -m ssbench.bench_adalam --root <dir> --cache work/feat_cache --scene 0022 --out results/adalam_md0022.json --variants "ratio 0.8" "ratio 0.9" "adalam" "adalam mutual" --configs dash_upright_1600_8192 aliked_1600_2048 dash3d_1600_2048 dash3d_1600_8192 aliked_low_1600_8192 rootsift_1600_2048
 PYTHONPATH=src python scripts/report_adalam.py results/adalam_md1500.json results/adalam_md0022.json results/adalam_scannet.json > results/adalam_report.md
+# round eleven: LightGlue on DASH
+PYTHONPATH=src python -m ssbench.lg_train warm --scenes <posed scenes> --out src/ssbench/dash/lightglue_warm.npz
+PYTHONPATH=src python -m ssbench.lg_train extract --scenes <posed scenes> --out <data> --pairs 150
+PYTHONPATH=src python -m ssbench.lg_train train --data <data> --warm src/ssbench/dash/lightglue_warm.npz --out work/lg_pilot.pt --steps 450 --batch 4 --kpts 1024 --lr 5e-5 --warmup 50 --workers 0 --val-every 150 --val-pairs 60 --last-layer-only   # started with --steps 900, cut to 450 at step 150
+PYTHONPATH=src python -m ssbench.bench_lightglue_dash --root <dir> --cache work/feat_cache --warm src/ssbench/dash/lightglue_warm.npz --weights work/lg_pilot.npz --step 5 --stock --out results/lightglue_dash_pilot.json
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```
