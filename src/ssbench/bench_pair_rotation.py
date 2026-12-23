@@ -25,11 +25,13 @@ ORDERS, THRESHOLD_PX, CHUNK = 3, 0.25, 25
 CONFIGS = {
     "per-keypoint, turned, 8192": (8192, 0, True, "keypoint"),
     "per-pair, turned, 8192": (8192, 0, True, "vote"),
+    "per-pair, AdaLAM, turned, 8192": (8192, 0, True, "vote"),
     "true angle, turned, 8192": (8192, 0, True, "true"),
     "per-pair, upright, 8192": (8192, 0, False, "vote"),
     "assumed upright, upright, 8192": (8192, 0, False, "zero"),
     "per-keypoint, turned, 2048": (2048, 0, True, "keypoint"),
     "per-pair 3D-trained, turned, 2048": (2048, 2, True, "vote"),
+    "per-pair 3D-trained, AdaLAM, turned, 2048": (2048, 2, True, "vote"),
     "assumed upright 3D-trained, upright, 2048": (2048, 2, False, "zero"),
 }
 
@@ -59,6 +61,7 @@ def run_chunk(a):
         for c in names:
             n, pool, turned, mode = CONFIGS[c]
             m = M[pool]
+            m.consistent = "AdaLAM" in c
             m.a.e.params.max_keypoints = m.b.e.params.max_keypoints = n
             b, info = gr if turned else g1, {}
             if mode == "keypoint":
@@ -114,7 +117,8 @@ def difference(A, B, n_boot=2000, seed=0):
     return mean_auc(A) - mean_auc(B), *np.percentile(d, (2.5, 97.5))
 
 
-COMPARE = [("per-pair, turned, 8192", "per-keypoint, turned, 8192"), ("per-pair, turned, 8192", "true angle, turned, 8192"),
+COMPARE = [("per-pair, AdaLAM, turned, 8192", "per-pair, turned, 8192"), ("per-pair 3D-trained, AdaLAM, turned, 2048", "per-pair 3D-trained, turned, 2048"),
+           ("per-pair, turned, 8192", "per-keypoint, turned, 8192"), ("per-pair, turned, 8192", "true angle, turned, 8192"),
            ("per-pair, upright, 8192", "assumed upright, upright, 8192"), ("per-pair, turned, 8192", "assumed upright, upright, 8192"),
            ("per-pair 3D-trained, turned, 2048", "per-keypoint, turned, 2048"), ("per-pair 3D-trained, turned, 2048", "assumed upright 3D-trained, upright, 2048")]
 

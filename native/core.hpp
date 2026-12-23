@@ -16,6 +16,13 @@ void radius_counts(const float* p, int n, const float* r, int nr, int threads, i
 void bootstrap_auc(const double* sorted, const int64_t* rank_of, int n, const int64_t* idx, int n_boot, const double* t, int nt, int threads, double* out);
 struct Gray { const float* p; int w, h; };
 void refine(Gray A, Gray B, const double* ka, const double* kb, int n, const double* G, bool local, int radius, int search, int knn, double min_ncc, int threads, float* out, uint8_t* moved);
+// AdaLAM (Cavalli et al., ECCV 2020): keeps nearest-neighbour matches that agree with a local affine map around a confident seed match.
+struct AdalamParams { float area_ratio = 100, expansion = 4, min_confidence = 200, scale_rate = 1.5f, max_scale = 5, angle = 0.5235988f, seed_ratio = 0.8f; int iters = 128, min_inliers = 6; };
+// nn[i]: match of point i (or -1); ratio[i]: its distance ratio; mutual[i]: whether it may be a seed. s0, s1, a0, a1 (scales, angles in radians) may be null.
+// confidence[i] > 0 marks the matches that are kept. Returns false when no seed had enough support.
+bool adalam(const float* p0, const float* p1, int n0, const int* nn, const float* ratio, const uint8_t* mutual, const float* s0, const float* s1, const float* a0, const float* a1,
+            float area0, float area1, const AdalamParams& q, int threads, float* confidence);
+void nearest_by_kind(const float* A, const int* ka, int na, const float* B, const int* kb, int nb, int dim, float norm2, int threads, std::vector<int>& nn, std::vector<float>& ratio, std::vector<uint8_t>& mutual);
 // Dominant in-plane rotation (radians) among angle differences, and the share of votes within 15 degrees of it.
 void vote_rotation(const float* d, int n, float& angle, float& support);
 }  // namespace core

@@ -83,6 +83,19 @@ void nearest(const float* A, int na, const float* B, int nb, int dim, float norm
   for (int j = 0; j < nb; j++) { float b = INF; for (int t = 0; t < T; t++) if (ci[t][j] >= 0 && cd[t][j] < b) { b = cd[t][j]; o.ba[j] = ci[t][j]; } }
 }
 
+void nearest_by_kind(const float* A, const int* ka, int na, const float* B, const int* kb, int nb, int dim, float norm2, int threads, std::vector<int>& nn, std::vector<float>& ratio, std::vector<uint8_t>& mutual) {
+  nn.assign(na, -1); ratio.assign(na, 1.f); mutual.assign(na, 0); std::vector<int> kinds; const bool part = ka && kb;
+  if (part) { kinds.assign(ka, ka + na); std::sort(kinds.begin(), kinds.end()); kinds.erase(std::unique(kinds.begin(), kinds.end()), kinds.end()); } else kinds.push_back(0);
+  for (int g : kinds) {
+    std::vector<int> a, b; for (int i = 0; i < na; i++) if (!part || ka[i] == g) a.push_back(i); for (int i = 0; i < nb; i++) if (!part || kb[i] == g) b.push_back(i);
+    const int NA = (int)a.size(), NB = (int)b.size(); if (!NA || NB < 2) continue;
+    auto take = [&](const float* X, const std::vector<int>& id) { std::vector<float> o(id.size() * dim); for (size_t i = 0; i < id.size(); i++) std::memcpy(&o[i * dim], X + (size_t)id[i] * dim, sizeof(float) * dim); return o; };
+    const auto pa = part ? take(A, a) : std::vector<float>(), pb = part ? take(B, b) : std::vector<float>();
+    NN n; nearest(part ? pa.data() : A, NA, part ? pb.data() : B, NB, dim, norm2, threads, n);
+    for (int i = 0; i < NA; i++) { const float y = std::sqrt(n.d2[i]); nn[a[i]] = b[n.ab[i]]; ratio[a[i]] = y > 0 ? std::sqrt(n.d1[i]) / y : 1.f; mutual[a[i]] = n.ba[n.ab[i]] == i; }
+  }
+}
+
 void match_ratio(const float* A, const int* ka, int na, const float* B, const int* kb, int nb, int dim, float norm2, float ratio, bool mutual, int threads,
                  std::vector<int>& ia, std::vector<int>& ib, std::vector<float>& rr) {
   ia.clear(); ib.clear(); rr.clear(); const bool part = ka && kb; std::vector<int> kinds;
@@ -185,6 +198,67 @@ void refine(Gray A, Gray B, const double* ka, const double* kb, int n, const dou
       const double* r = &res[by * R + bx]; const double ox = bx - search + peak(r[-1], r[0], r[1]), oy = by - search + peak(r[-R], r[0], r[R]);
       out[2 * i] = (float)(kb[2 * i] + J[0] * ox + J[1] * oy); out[2 * i + 1] = (float)(kb[2 * i + 1] + J[2] * ox + J[3] * oy); moved[i] = 1;
     } });
+}
+
+// ---- AdaLAM
+namespace {
+struct Fit { int support = 0; float conf = 0, area = 0, A[4] = {0, 0, 0, 0}; };
+// Largest residual area whose inliers are too many to be chance. Outliers would spread evenly over the unit disc, so n points and
+// an area r^2 predict n r^2 of them; a consensus needs min_confidence times more, in total and over its last min_inliers points.
+struct Judge {
+  const AdalamParams& q; int m, distinct; const float *x, *y, *u, *v; const uint8_t* first; std::vector<float> r; std::vector<std::pair<float, int>> near;
+  bool scale_ok(const float* A) const { const float a = A[0] * A[0] + A[1] * A[1], b = A[2] * A[2] + A[3] * A[3], c = A[0] * A[2] + A[1] * A[3], t = a + b, d = std::sqrt((a - b) * (a - b) + 4 * c * c), lim = q.max_scale * q.max_scale; return (t - d) / 2 >= 1 / lim && (t + d) / 2 <= lim; }
+  Fit test(const float* A) {
+    Fit f; std::memcpy(f.A, A, sizeof f.A); if (!scale_ok(A)) return f; const float a = A[0], b = A[1], c = A[2], d = A[3], cut = 1.f / q.min_confidence; float* R = r.data();
+    for (int i = 0; i < m; i++) { const float e = a * x[i] + b * y[i] - u[i], g = c * x[i] + d * y[i] - v[i]; R[i] = e * e + g * g; }
+    near.clear(); for (int i = 0; i < m; i++) if (R[i] <= cut) near.push_back({std::max(R[i], 1.f / 16777216.f), i});
+    if ((int)near.size() < q.min_inliers + 3) return f; std::sort(near.begin(), near.end());
+    int n = 0; std::vector<int>& ev = tmp; ev.clear(); const float need = distinct * q.min_confidence;
+    for (size_t k = 0; k < near.size(); k++) { n += first[near[k].second]; const int e = std::max(0, n - 3); ev.push_back(e); const float ar = near[k].first; bool ok = e >= q.min_inliers && e >= need * ar;
+      if (ok && (int)k >= q.min_inliers) ok = e - ev[k - q.min_inliers] >= need * std::max(ar - near[k - q.min_inliers].first, 1.f / 16777216.f);
+      if (ok) { f.support = e; f.area = ar; f.conf = e / (distinct * ar); } }
+    return f; }
+  std::vector<int> tmp;
+};
+}  // namespace
+
+bool adalam(const float* p0, const float* p1, int n0, const int* nn, const float* ratio, const uint8_t* mutual, const float* s0, const float* s1, const float* a0, const float* a1,
+            float area0, float area1, const AdalamParams& q, int threads, float* confidence) {
+  const float PI = 3.14159265f, R0 = std::sqrt(area0 / q.area_ratio / PI), R1 = std::sqrt(area1 / q.area_ratio / PI); std::fill(confidence, confidence + n0, 0.f);
+  std::vector<int> cand, ord; for (int i = 0; i < n0; i++) if (nn[i] >= 0) { ord.push_back(i); if (mutual[i] && ratio[i] < q.seed_ratio) cand.push_back(i); }
+  std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return ratio[a] < ratio[b]; });  // neighbourhoods are visited best match first
+  std::vector<int> seeds; for (int i : cand) { bool top = true; for (int j : cand) if (ratio[j] < ratio[i]) { const float dx = p0[2 * i] - p0[2 * j], dy = p0[2 * i + 1] - p0[2 * j + 1]; if (dx * dx + dy * dy < R0 * R0) { top = false; break; } } if (top) seeds.push_back(i); }
+  const int M = (int)ord.size(); std::vector<float> rel_s(n0), rel_a(n0); for (int i : ord) { if (s0 && s1) rel_s[i] = s1[nn[i]] / s0[i]; if (a0 && a1) rel_a[i] = a1[nn[i]] - a0[i]; }
+  const int T = std::max(1, threads); std::vector<std::vector<float>> best(T, std::vector<float>(n0, 0.f)); const float E0 = q.expansion * R0, E1 = q.expansion * R1;
+  parallel_for((int)seeds.size(), T, [&](int b0, int b1, int th) {
+    std::vector<float> x, y, u, v; std::vector<int> id, seen(1, 0); std::vector<uint8_t> first;
+    for (int b = b0; b < b1; b++) {
+      const int s = seeds[b], t = nn[s]; x.clear(); y.clear(); u.clear(); v.clear(); id.clear(); first.clear(); seen.clear(); int distinct = 0;
+      for (int o = 0; o < M; o++) { const int i = ord[o], j = nn[i]; const float ax = (p0[2 * i] - p0[2 * s]) / E0, ay = (p0[2 * i + 1] - p0[2 * s + 1]) / E0; if (!(ax * ax + ay * ay < 1)) continue;
+        const float bx = (p1[2 * j] - p1[2 * t]) / E1, by = (p1[2 * j + 1] - p1[2 * t + 1]) / E1; if (!(bx * bx + by * by < 1)) continue;
+        if (s0 && s1) { const float r = rel_s[s] / rel_s[i]; if (!(r < q.scale_rate && r > 1 / q.scale_rate)) continue; }
+        if (a0 && a1 && !(std::cos(rel_a[i] - rel_a[s]) > std::cos(q.angle))) continue;
+        x.push_back(ax); y.push_back(ay); u.push_back(bx); v.push_back(by); id.push_back(i); }
+      const int m = (int)id.size(); if (m < q.min_inliers) continue;
+      // several points may share one target (or one source position): only the first, most confident one counts as evidence
+      first.assign(m, 1); std::vector<int> z(m); for (int side = 0; side < 2; side++) { const float *X = side ? u.data() : x.data(), *Y = side ? v.data() : y.data(); for (int i = 0; i < m; i++) z[i] = i;
+        std::sort(z.begin(), z.end(), [&](int i, int j) { return X[i] != X[j] ? X[i] < X[j] : Y[i] != Y[j] ? Y[i] < Y[j] : i < j; }); for (int i = 1; i < m; i++) if (X[z[i]] == X[z[i - 1]] && Y[z[i]] == Y[z[i - 1]]) first[z[i]] = 0; }
+      for (uint8_t f : first) distinct += f;
+      Judge J{q, m, std::max(1, distinct), x.data(), y.data(), u.data(), v.data(), first.data(), std::vector<float>(m), {}, {}}; Fit top;
+      for (int it = 0, i = 0, j = 1; it < q.iters && j < m; it++) {  // pairs in order of confidence: (0,1) (0,2) (1,2) (0,3) ...
+        const float det = x[i] * y[j] - x[j] * y[i];
+        if (std::fabs(det) > 1e-6f) { const float A[4] = {(u[i] * y[j] - u[j] * y[i]) / det, (x[i] * u[j] - x[j] * u[i]) / det, (v[i] * y[j] - v[j] * y[i]) / det, (x[i] * v[j] - x[j] * v[i]) / det};
+          const Fit f = J.test(A); if (f.support > top.support || (f.support == top.support && f.conf > top.conf)) top = f; }
+        if (++i == j) { i = 0; j++; } }
+      if (!top.support) continue;
+      auto members = [&](const Fit& f, auto&& fn) { for (int i = 0; i < m; i++) { const float e = f.A[0] * x[i] + f.A[1] * y[i] - u[i], g = f.A[2] * x[i] + f.A[3] * y[i] - v[i]; if (e * e + g * g <= f.area) fn(i); } };
+      double xx = 0, xy = 0, yy = 0, ux = 0, uy = 0, vx = 0, vy = 0; members(top, [&](int i) { xx += x[i] * x[i]; xy += x[i] * y[i]; yy += y[i] * y[i]; ux += u[i] * x[i]; uy += u[i] * y[i]; vx += v[i] * x[i]; vy += v[i] * y[i]; });
+      const double det = xx * yy - xy * xy; if (!(det > 1e-12)) continue;
+      const float A[4] = {(float)((ux * yy - uy * xy) / det), (float)((uy * xx - ux * xy) / det), (float)((vx * yy - vy * xy) / det), (float)((vy * xx - vx * xy) / det)};
+      const Fit f = J.test(A); if (f.support) members(f, [&](int i) { best[th][id[i]] = std::max(best[th][id[i]], f.conf); });
+    } });
+  bool any = false; for (auto& b : best) for (int i = 0; i < n0; i++) { confidence[i] = std::max(confidence[i], b[i]); any |= b[i] > 0; }
+  return any;
 }
 
 void vote_rotation(const float* d, int n, float& angle, float& support) {

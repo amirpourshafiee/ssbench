@@ -47,6 +47,13 @@ P, s = r.uniform(0, 1000, (8000, 2)).astype(np.float32), np.sort(r.random(8000).
 row("point spreading (ANMS), 8000", lambda: detector.anms_radius_py(P, s), lambda: native.core.anms_radius(P, s, 1.0, native.threads()))
 k = np.c_[P, np.ones((8000, 1)), r.random((8000, 1)), s].astype(np.float32)
 row("crowding counts, 8000", lambda: dash_train.context_py(k, (1000, 1000)), lambda: dash_train.context(k, (1000, 1000)))
+from ssbench import adalam
+
+k0 = r.uniform(0, 1600, (8192, 2)).astype(np.float32)
+k1, rt = (k0 * 1.1 + r.normal(0, 1, k0.shape)).astype(np.float32), r.uniform(.5, 1, 8192).astype(np.float32)
+k1[::2] = r.uniform(0, 1600, (4096, 2))
+g = (k0, k1, np.arange(8192, dtype=np.int32), rt, r.random(8192) < .6, (1600, 1600), (1600, 1600))
+row("AdaLAM filter, 8192 matches", lambda: adalam.confidence_py(*g), lambda: adalam.confidence(*g))
 if a.root:
     from ssbench.data import find_pairs_file, load_pairs, subsample
     from ssbench.features import get_extractor, load_image
@@ -55,13 +62,14 @@ if a.root:
     G = [[cv2.cvtColor(x, cv2.COLOR_RGB2GRAY) for x in p] for p in I]
     for n in (2048, 8192):
         ext = get_extractor("dash_upright", n)
-        m = DashPairMatcher(n)
+        m, c = DashPairMatcher(n), DashPairMatcher(n, consistent=True)
 
         def old(p):
             f, g = ext.extract(p[0]), ext.extract(p[1])
             return matching.match_ratio_mnn_py(f.descriptors, g.descriptors, .8)
 
         res = dict(before_ms=float(np.median([ms(lambda: old(p), 3) for p in I])), native_upright_ms=float(np.median([ms(lambda: m.match(*g, angle=0)) for g in G])),
+                   native_adalam_ms=float(np.median([ms(lambda: c.match(*g, angle=0)) for g in G])),
                    native_find_rotation_ms=float(np.median([ms(lambda: m.match(*g)) for g in G])))
         out[f"whole pair, {n} keypoints, 1600 px"] = res
         print(f"whole pair, {n} keypoints:", {k: round(v) for k, v in res.items()}, flush=True)

@@ -89,5 +89,5 @@ class Extractor {
 
 struct PairResult { std::vector<KeyPoint> k[2]; std::vector<int> ia, ib; std::vector<float> ratio; float angle = 0, support = 0; };
 // pool > 0 uses the learned scorer. find_rotation = false uses `given` (radians, second photo relative to the first).
-PairResult match_pair(Extractor& E0, Extractor& E1, const uint8_t* a, int wa, int ha, const uint8_t* b, int wb, int hb, int pool, float ratio, int votes, bool find_rotation, float given);
+PairResult match_pair(Extractor& E0, Extractor& E1, const uint8_t* a, int wa, int ha, const uint8_t* b, int wb, int hb, int pool, float ratio, int votes, bool find_rotation, float given, bool consistent = false);
 }  // namespace dash
