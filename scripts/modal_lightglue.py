@@ -20,7 +20,7 @@ HUB = "https://huggingface.co/datasets/yslan/3dscene_megadepth"
 VAL = "5003 0151 0037 0121 0041 0307 0177 0102".split()  # the same validation scenes as in the small run
 # MegaDepth-1500's own scenes, and those that overlap the Image Matching Challenge, stay out of training
 SKIP = set("0015 0022 0008 0019 0021 0024 0025 0032 0063 1589".split())
-HOURS, STEPS, BATCH = 8, 20000, 32  # one retry, so at most 16 GPU hours whatever happens
+HOURS, STEPS, BATCH = 3, 20000, 32  # measured: 0.24 s per step on an A100 (1.3 hours), 0.62 on an A10. One retry, so at most 6 GPU hours
 KPTS, TRAIN_KPTS = 2048, 1024  # stored per photo, and drawn from them at each step: 24 GB does not hold 32 pairs of 2048 with a loss on every layer
 
 app = modal.App("ssbench-lightglue")
@@ -48,7 +48,7 @@ def features(scene, n_pairs, seed):
     return r
 
 
-@app.function(image=image, volumes={"/vol": vol}, gpu=os.environ.get("SSBENCH_GPU", "A10") or None, cpu=4, memory=32768, timeout=HOURS * 3600, retries=1)
+@app.function(image=image, volumes={"/vol": vol}, gpu=os.environ.get("SSBENCH_GPU", "A100") or None, cpu=4, memory=32768, timeout=HOURS * 3600, retries=1)
 def train(scenes, steps, batch, name):
     import json
 
@@ -59,7 +59,7 @@ def train(scenes, steps, batch, name):
     vol.commit()
 
 
-@app.function(image=image, volumes={"/vol": vol}, gpu=os.environ.get("SSBENCH_GPU", "A10") or None, cpu=4, memory=32768, timeout=900)
+@app.function(image=image, volumes={"/vol": vol}, gpu=os.environ.get("SSBENCH_GPU", "A100") or None, cpu=4, memory=32768, timeout=900)
 def speed(batch):
     """Seconds per step and peak memory of real training steps, and seconds to load a batch, on the pairs that the check left behind."""
     import time
