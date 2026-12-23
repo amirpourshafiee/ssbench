@@ -91,6 +91,20 @@ def speed(batch):
     return dict(gpu=torch.cuda.get_device_name(), batch=batch, s_per_step=(time.time() - t) / 30, load_s=load, peak_gb=torch.cuda.max_memory_allocated() / 1e9)
 
 
+@app.function(image=image, volumes={"/vol": vol}, cpu=.25, timeout=10 * 3600)
+def everything(scenes):
+    """Runs on Modal, so that closing the computer that started it changes nothing."""
+    done = []
+    for r in features.starmap([(s, 300, i) for i, s in enumerate(scenes)], order_outputs=False, return_exceptions=True):
+        done.append(r)
+        print(len(done), r, flush=True)
+    vol.reload()
+    n = len(list(Path("/vol/data").glob("*.npz")))
+    if n < .8 * len(scenes):
+        raise RuntimeError(f"only {n} of {len(scenes)} scenes are ready, so no GPU was started")
+    train.remote(scenes, STEPS, BATCH, "ckpt")
+
+
 @app.local_entrypoint()
 def main(check: bool = False, bench: bool = False):
     import json
@@ -105,7 +119,5 @@ def main(check: bool = False, bench: bool = False):
     files = json.load(urllib.request.urlopen("https://huggingface.co/api/datasets/yslan/3dscene_megadepth/tree/main"))
     names = [f["path"][:-4] for f in files if f["path"].endswith(".tar")]
     scenes = [s for s in names if s not in SKIP and s not in VAL] + VAL
-    print(len(scenes), "scenes")
-    for r in features.starmap([(s, 300, i) for i, s in enumerate(scenes)], order_outputs=False, return_exceptions=True):
-        print(r)
-    train.remote(scenes, STEPS, BATCH, "ckpt")
+    print(len(scenes), "scenes; missing from the copy:", [s for s in VAL if s not in names])
+    print("started", everything.spawn(scenes).object_id)
