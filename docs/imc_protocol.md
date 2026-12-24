@@ -24,3 +24,8 @@ For PhotoTourism on the challenge's validation scenes Sacre Coeur and Reichstag 
 **Known imbalances.** DASH has four times ALIKED's keypoints. ALIKED, LightGlue and XFeat were trained on MegaDepth, which shows landmarks of the same kind, perhaps some of the same ones; DASH upright was fitted on COCO photos only.
 
 The test sets are scored once. Whatever comes out goes into `experiments.md`.
+
+## Amendments, also before scoring
+
+- 2026-12-24, 09:05. The PhotoTourism test archive on the server (dated October 2022, md5 9a783bc3b8783df7c2b8c2f99a14cc0a) differs from the md5 published in 2021. It unpacks without errors and holds nine scenes.
+  Six photos are missing (London Bridge 1, Florence Cathedral 2, Piazza San Marco 3). Pairs that need them are removed before drawing.

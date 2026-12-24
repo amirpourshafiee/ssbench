@@ -31,8 +31,9 @@ def convert(src, out, per_scene=200, scenes=None):
         if scenes and s not in scenes:
             continue
         keys = sorted(str(k) for k in np.load(d / "new-vis-pairs" / "keys-th-0.1.npy"))
+        files = {f.stem: f for f in (d / "images").iterdir() if not f.name.startswith(".")}
+        keys = [k for k in keys if all(x in files for x in k.split("-"))]  # six photos are missing from the PhotoTourism test archive
         pick = np.random.default_rng(zlib.crc32(s.encode())).permutation(len(keys))[:per_scene]
-        files = {f.stem: f for f in (d / "images").iterdir()}
         (out / "images" / s).mkdir(parents=True, exist_ok=True)
         cal, n = {}, 0
         for k in (keys[i] for i in sorted(pick)):

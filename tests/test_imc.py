@@ -48,6 +48,14 @@ def test_the_same_pairs_every_time(tmp_path):
     assert imc.convert(tmp_path / "src", tmp_path / "c", 7, ["other"]) == {}
 
 
+def test_pairs_with_a_missing_photo_are_left_out(tmp_path):
+    archive(tmp_path)
+    (tmp_path / "src/phototourism/tower/set_100/images/p2.jpg").unlink()
+    (tmp_path / "src/phototourism/tower/set_100/images/._p2.jpg").write_bytes(b"x")
+    assert imc.convert(tmp_path / "src", tmp_path / "out") == {"tower": 10}
+    assert "p2.jpg" not in (tmp_path / "out/pairs_calibrated.txt").read_text()
+
+
 def test_choice_takes_the_best_setting_of_each_method(tmp_path):
     e = lambda v: {str(i): [100, v, v] for i in range(20)}
     R = {"dash_upright_1024_8192|adalam|poselib10k 1": e(4), "dash_upright_1600_8192|adalam|poselib10k 2.5": e(2), "aliked_1024_2048|lightglue|poselib10k 4": e(1),
