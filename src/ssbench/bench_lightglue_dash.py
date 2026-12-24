@@ -41,16 +41,21 @@ def main():
     ap.add_argument("--step", type=int, default=1)
     ap.add_argument("--orders", type=int, default=3)
     ap.add_argument("--stock", action="store_true", help="also run ALIKED and RootSIFT on DASH keypoints with their own LightGlue weights")
+    ap.add_argument("--res", type=int, default=1600, help="image size of the cached features: 640 for ScanNet")
+    ap.add_argument("--only", default="", help="only the methods whose name contains this")
+    ap.add_argument("--skip", default="", help="leave out the methods whose name contains this")
     a = ap.parse_args()
     lg = lambda m: lambda f, g: m.match(f, g)
-    M = {"dash3d+adalam": ("dash3d_1600_2048", lambda f, g: adalam.match_adalam(f, g, use_angle=False))}
+    M = {"dash3d+adalam": (f"dash3d_{a.res}_2048", lambda f, g: adalam.match_adalam(f, g, use_angle=False))}
     if a.warm:
-        M["dash3d+lightglue warm start"] = ("dash3d_1600_2048", lg(DashLightGlue(warm=a.warm)))
+        M["dash3d+lightglue warm start"] = (f"dash3d_{a.res}_2048", lg(DashLightGlue(warm=a.warm)))
     if a.weights:
-        M[a.name] = ("dash3d_1600_2048", lg(DashLightGlue(weights=a.weights)))
+        M[a.name] = (f"dash3d_{a.res}_2048", lg(DashLightGlue(weights=a.weights)))
     if a.stock:
-        M["aliked+lightglue"] = ("aliked_1600_2048", lg(LightGlueMatcher("aliked")))
-        M["dash_rootsift+lightglue"] = ("dash_rootsift_1600_2048", lg(LightGlueMatcher("sift")))
+        M["aliked+lightglue"] = (f"aliked_{a.res}_2048", lg(LightGlueMatcher("aliked")))
+        M["aliked low threshold+lightglue"] = (f"aliked_low_{a.res}_2048", M["aliked+lightglue"][1])
+        M["dash_rootsift+lightglue"] = (f"dash_rootsift_{a.res}_2048", lg(LightGlueMatcher("sift")))
+    M = {k: v for k, v in M.items() if a.only in k and (not a.skip or a.skip not in k)}
     pairs, out = load_pairs(find_pairs_file(a.root)), Path(a.out)
     res = json.loads(out.read_text()) if out.exists() else {}
     cv2.setNumThreads(1)

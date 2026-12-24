@@ -745,7 +745,29 @@ LightGlue has no weights for DASH descriptors. Two steps, both on 32 MegaDepth s
 - The fine-tune gains +3.6 [+1.4, +5.9] over the head start. Against AdaLAM (+1.3 [-0.7, +3.4]) and against RootSIFT descriptors (+2.1 [-0.2, +4.6]) it is not separable.
 - ALIKED + LightGlue is still ahead by 4.3 [+1.7, +6.7]. Whether a full training closes that is open: 1,800 training pairs say nothing about where the curve ends.
 - These 300 pairs are easier than the full set, so compare only within the table.
-- `scripts/modal_lightglue.py` is the full run (about 165 scenes, 640,000 pairs, one 24 GB GPU). It has not been run. Its short check passed on Modal without a GPU (download, features, training, saved weights); with 17 training pairs its loss rises, which says nothing about the full run.
+
+## Round twelve: the full LightGlue training on a rented GPU
+
+`scripts/modal_lightglue.py`: 167 scenes, 20,000 steps of 32 pairs, 1024 keypoints, a loss on every layer, learning rate 1e-4, one A100 for about 1.5 hours, about $4.50. **It did not close the gap.**
+
+- **It overfitted.** Validation loss was 2.72 at the start, 1.90 at step 3,000, then between 1.90 and 2.44 while training loss kept falling (1.89 to about 1.34). Recall of true matches on validation scenes stayed near 78%.
+- The weights with the lowest validation loss (step 11,000, a rule fixed beforehand) are the "GPU run" below. Step 3,000 (58.5) and the last step (59.1) were also scored on the 300 pairs of round eleven, and are no better than step 11,000 (60.1) or the small run (61.3).
+
+All 1500 pairs of each set, 2048 keypoints at most, mean over 3 match orders, AUC@5 / 10 / 20:
+
+| | MegaDepth-1500 | ScanNet-1500 |
+|---|---|---|
+| DASH 3D-trained + AdaLAM | 57.0 / 72.0 / 82.7 | 13.8 / 27.7 / 41.9 |
+| DASH 3D-trained + LightGlue, small CPU run | 58.3 / 73.3 / 83.8 | 17.5 / 34.1 / 50.0 |
+| DASH 3D-trained + LightGlue, GPU run | 57.8 / 73.0 / 83.8 | 18.3 / 35.9 / 52.7 |
+| ALIKED + LightGlue, default threshold | **63.1 / 76.2 / 85.5** | 17.2 / 32.8 / 48.2 |
+| ALIKED + LightGlue, low threshold | not run | **20.0 / 37.7 / 54.3** |
+
+- **Outdoors:** the GPU run is 5.3 [4.2, 6.4] behind ALIKED + LightGlue, and not separable from the small run (-0.5 [-1.3, +0.5]).
+- **Indoors:** LightGlue is a real gain for DASH, +4.5 [+3.5, +5.4] over AdaLAM. It passes ALIKED at its default threshold (+1.0 [+0.0, +2.0]), but only because that keeps about 420 keypoints per photo at 640 px. With a low threshold (about 1,870) ALIKED leads by 1.8 [0.8, 2.7].
+- Without LightGlue the extra keypoints do not help ALIKED indoors (11.6 against 12.0 with the ratio test), so the comparisons of rounds nine and ten stand.
+- DASH's best outdoor result is still 8192 upright keypoints with AdaLAM (60.9, round ten), which needs no network.
+- **Possible causes, none tested:** training photos of about 800 px against 1600 px in the test, a learning rate twice that of the small run, about 45,000 distinct pairs seen 14 times each, and LightGlue's stock weights having had far more varied training. The detector may also set the limit.
 
 ## Reading the results
 
@@ -850,6 +872,10 @@ PYTHONPATH=src python -m ssbench.lg_train warm --scenes <posed scenes> --out src
 PYTHONPATH=src python -m ssbench.lg_train extract --scenes <posed scenes> --out <data> --pairs 150
 PYTHONPATH=src python -m ssbench.lg_train train --data <data> --warm src/ssbench/dash/lightglue_warm.npz --out work/lg_pilot.pt --steps 450 --batch 4 --kpts 1024 --lr 5e-5 --warmup 50 --workers 0 --val-every 150 --val-pairs 60 --last-layer-only   # started with --steps 900, cut to 450 at step 150
 PYTHONPATH=src python -m ssbench.bench_lightglue_dash --root <dir> --cache work/feat_cache --warm src/ssbench/dash/lightglue_warm.npz --weights work/lg_pilot.npz --step 5 --stock --out results/lightglue_dash_pilot.json
+# round twelve: full training (needs a Modal account), then the full tests; ScanNet: --root <scannet1500> --cache <its cache> --res 640
+modal run --detach scripts/modal_lightglue.py && modal volume get ssbench-lightglue ckpt.npz work/lg_gpu_best.npz
+PYTHONPATH=src python -m ssbench.bench_lightglue_dash --root <dir> --cache work/feat_cache --weights work/lg_gpu_best.npz --name "dash3d+lightglue gpu best" --stock --skip rootsift --out results/lightglue_dash_md1500.json
+PYTHONPATH=src python scripts/report_lightglue_dash.py results/lightglue_dash_md1500.json
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```

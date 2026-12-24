@@ -35,7 +35,7 @@ used for no choice, it scores 13.9 against 12.0 (+1.9 [+1.1, +2.8]). These are m
 about 1 point. At an equal 2048 keypoints on MegaDepth the two are level. A pair takes 0.2 s on 2 cores, against 5 s.
 A local consistency filter (AdaLAM, Adaptive Locally-Affine Matching, no learned weights) lifts DASH to 60.9 (+2.8 [+2.0, +3.7]) for about 15 ms more,
 and does nothing for ALIKED on MegaDepth and harm on ScanNet, so the lead over ALIKED's best setting becomes +6.1 [+4.9, +7.2] on MegaDepth and +2.7 [+1.7, +3.6] on ScanNet.
-ALIKED + LightGlue (63.5) stays ahead. For photos turned by any angle, `DashPairMatcher` finds
+ALIKED + LightGlue (63.1) stays ahead, also of LightGlue trained on DASH descriptors (57.8 on MegaDepth; 18.3 against 20.0 on ScanNet, rounds eleven and twelve). For photos turned by any angle, `DashPairMatcher` finds
 one rotation per pair and scores the same as on upright photos (58.4, all 1500 pairs; 60.5 with the filter, `consistent=True`).
 
 ## What did not work (details in the experiment log)
@@ -109,7 +109,7 @@ k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("
 | `native/`, `scripts/build_native.sh` | optional C++ core for DASH and the slow numeric loops (needs a C++17 compiler and pybind11). Without it, everything runs in Python |
 | `checkpoints/` | fine-tuned weights (v1 to v3) and fitted steerers |
 | `results/` | raw per-pair results (JSON), reports and figures |
-| `docs/experiments.md` | **the full experiment log**: all eleven rounds, every table, and the commands that reproduce them |
+| `docs/experiments.md` | **the full experiment log**: all twelve rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
 Tests: `PYTHONPATH=src:tests python -m pytest -q`. Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`

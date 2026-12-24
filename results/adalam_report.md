@@ -41,11 +41,12 @@ All variants, AUC@5: dash_upright_1600_8192|ratio 0.8 52.9; dash_upright_1600_81
 | aliked_640_2048 | 12.0 / 24.0 / 37.3 | 8.3 / 17.8 / 29.2 | -3.7 [-4.4, -2.9] | 44 to 36 |
 | dash3d_640_2048 | 13.6 / 27.0 / 40.9 | 13.8 / 27.7 / 41.9 | +0.2 [-0.5, +1.0] | 74 to 115 |
 | rootsift_640_2048 | 11.1 / 22.6 / 36.1 | 10.3 / 20.7 / 32.6 | -0.8 [-1.5, -0.0] | 44 to 32 |
+| aliked_low_640_2048 | 11.6 / 23.8 / 37.3 | 9.9 / 21.0 / 33.7 | -1.7 [-2.4, -1.0] | 92 to 124 |
 
 DASH with AdaLAM against ALIKED's best score under any setting here (picked on these pairs, which favours ALIKED), AUC@5:
 
 - dash_upright_640_2048 minus aliked_640_2048, ratio 0.9: +2.7 [+1.7, +3.6]
 - dash3d_640_2048 minus aliked_640_2048, ratio 0.9: +1.8 [+0.8, +2.9]
 
-All variants, AUC@5: dash_upright_640_2048|ratio 0.8 13.9; dash_upright_640_2048|ratio 0.9 14.1; dash_upright_640_2048|adalam 14.8; dash_upright_640_2048|adalam mutual 14.7; aliked_640_2048|ratio 0.8 9.6; aliked_640_2048|ratio 0.9 12.0; aliked_640_2048|adalam 7.9; aliked_640_2048|adalam mutual 8.3; dash3d_640_2048|ratio 0.8 13.6; dash3d_640_2048|ratio 0.9 13.8; dash3d_640_2048|adalam 12.9; dash3d_640_2048|adalam mutual 13.8; rootsift_640_2048|ratio 0.8 11.1; rootsift_640_2048|ratio 0.9 9.0; rootsift_640_2048|adalam 10.2; rootsift_640_2048|adalam mutual 10.3; aliked_640_2048|adalam mutual fallback 0.9 8.6; dash_upright_640_2048|adalam mutual fallback 0.9 14.8
+All variants, AUC@5: dash_upright_640_2048|ratio 0.8 13.9; dash_upright_640_2048|ratio 0.9 14.1; dash_upright_640_2048|adalam 14.8; dash_upright_640_2048|adalam mutual 14.7; aliked_640_2048|ratio 0.8 9.6; aliked_640_2048|ratio 0.9 12.0; aliked_640_2048|adalam 7.9; aliked_640_2048|adalam mutual 8.3; dash3d_640_2048|ratio 0.8 13.6; dash3d_640_2048|ratio 0.9 13.8; dash3d_640_2048|adalam 12.9; dash3d_640_2048|adalam mutual 13.8; rootsift_640_2048|ratio 0.8 11.1; rootsift_640_2048|ratio 0.9 9.0; rootsift_640_2048|adalam 10.2; rootsift_640_2048|adalam mutual 10.3; aliked_640_2048|adalam mutual fallback 0.9 8.6; dash_upright_640_2048|adalam mutual fallback 0.9 14.8; aliked_low_640_2048|ratio 0.8 9.1; aliked_low_640_2048|ratio 0.9 11.6; aliked_low_640_2048|adalam mutual 9.9
 
