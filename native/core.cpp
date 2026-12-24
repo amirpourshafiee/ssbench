@@ -223,12 +223,13 @@ struct Judge {
 }  // namespace
 
 bool adalam(const float* p0, const float* p1, int n0, const int* nn, const float* ratio, const uint8_t* mutual, const float* s0, const float* s1, const float* a0, const float* a1,
-            float area0, float area1, const AdalamParams& q, int threads, float* confidence) {
+            float area0, float area1, const AdalamParams& q, int threads, float* confidence, std::vector<LocalMap>* maps) {
   const float PI = 3.14159265f, R0 = std::sqrt(area0 / q.area_ratio / PI), R1 = std::sqrt(area1 / q.area_ratio / PI); std::fill(confidence, confidence + n0, 0.f);
   std::vector<int> cand, ord; for (int i = 0; i < n0; i++) if (nn[i] >= 0) { ord.push_back(i); if (mutual[i] && ratio[i] < q.seed_ratio) cand.push_back(i); }
   std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return ratio[a] < ratio[b]; });  // neighbourhoods are visited best match first
   std::vector<int> seeds; for (int i : cand) { bool top = true; for (int j : cand) if (ratio[j] < ratio[i]) { const float dx = p0[2 * i] - p0[2 * j], dy = p0[2 * i + 1] - p0[2 * j + 1]; if (dx * dx + dy * dy < R0 * R0) { top = false; break; } } if (top) seeds.push_back(i); }
   const int M = (int)ord.size(); std::vector<float> rel_s(n0), rel_a(n0); for (int i : ord) { if (s0 && s1) rel_s[i] = s1[nn[i]] / s0[i]; if (a0 && a1) rel_a[i] = a1[nn[i]] - a0[i]; }
+  std::vector<LocalMap> found(maps ? seeds.size() : 0);
   const int T = std::max(1, threads); std::vector<std::vector<float>> best(T, std::vector<float>(n0, 0.f)); const float E0 = q.expansion * R0, E1 = q.expansion * R1;
   parallel_for((int)seeds.size(), T, [&](int b0, int b1, int th) {
     std::vector<float> x, y, u, v; std::vector<int> id, seen(1, 0); std::vector<uint8_t> first;
@@ -256,7 +257,9 @@ bool adalam(const float* p0, const float* p1, int n0, const int* nn, const float
       const double det = xx * yy - xy * xy; if (!(det > 1e-12)) continue;
       const float A[4] = {(float)((ux * yy - uy * xy) / det), (float)((uy * xx - ux * xy) / det), (float)((vx * yy - vy * xy) / det), (float)((vy * xx - vx * xy) / det)};
       const Fit f = J.test(A); if (f.support) members(f, [&](int i) { best[th][id[i]] = std::max(best[th][id[i]], f.conf); });
+      if (f.support && maps) { const float z = E1 / E0; found[b] = {{p0[2 * s], p0[2 * s + 1]}, {p1[2 * t], p1[2 * t + 1]}, {A[0] * z, A[1] * z, A[2] * z, A[3] * z}, f.conf}; }
     } });
+  if (maps) { maps->clear(); for (const LocalMap& f : found) if (f.confidence > 0) maps->push_back(f); }
   bool any = false; for (auto& b : best) for (int i = 0; i < n0; i++) { confidence[i] = std::max(confidence[i], b[i]); any |= b[i] > 0; }
   return any;
 }

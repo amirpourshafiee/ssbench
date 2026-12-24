@@ -326,8 +326,8 @@ def vote_rotation(d):
 
 
 def match_pair(e0, e1, img0, img1, pool, ratio, votes, angle=None, consistent=False):
-    """See native/dash.cpp: one rotation per photo pair."""
-    from ..adalam import confidence_py, nearest_py
+    """See native/dash.cpp: one rotation per photo pair. Returns both feature sets, matches, ratios, rotation, vote share and local maps."""
+    from ..adalam import consensus_py, nearest_py
     from ..matching import match_kinds_py
 
     K, E = [], (e0, e1)
@@ -352,9 +352,9 @@ def match_pair(e0, e1, img0, img1, pool, ratio, votes, angle=None, consistent=Fa
         out.append(e.select_scored(k, t, im.shape) if pool else (k, t, e._i8(e._project(e.raw(k)))))
     if consistent:
         nn, q, mutual = nearest_py(*(x[2].astype(np.float32) for x in out), out[0][1], out[1][1], 512.0**2)
-        c = confidence_py(out[0][0][:, :2], out[1][0][:, :2], nn, q, mutual, img0.shape[::-1], img1.shape[::-1], (out[0][0][:, 2], out[1][0][:, 2]))
+        c, maps = consensus_py(out[0][0][:, :2], out[1][0][:, :2], nn, q, mutual, img0.shape[::-1], img1.shape[::-1], (out[0][0][:, 2], out[1][0][:, 2]))
         i = np.nonzero((c > 0) & mutual)[0]
         if len(i) >= 8:
-            return out[0][0], out[1][0], i, nn[i], q[i], angle, share
+            return *out, i, nn[i], q[i], angle, share, maps
     i, j, r = match_kinds_py(out[0][2], out[1][2], ratio, out[0][1], out[1][1], 512.0**2)
-    return out[0][0], out[1][0], i, j, r, angle, share
+    return *out, i, j, r, angle, share, np.zeros((0, 9), np.float32)
