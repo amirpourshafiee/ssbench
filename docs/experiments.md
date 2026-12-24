@@ -769,6 +769,46 @@ All 1500 pairs of each set, 2048 keypoints at most, mean over 3 match orders, AU
 - DASH's best outdoor result is still 8192 upright keypoints with AdaLAM (60.9, round ten), which needs no network.
 - **Possible causes, none tested:** training photos of about 800 px against 1600 px in the test, a learning rate twice that of the small run, about 45,000 distinct pairs seen 14 times each, and LightGlue's stock weights having had far more varied training. The detector may also set the limit.
 
+## Round thirteen: XFeat, and a correction about the pose estimator
+
+XFeat (Potje et al., CVPR 2024) is the main rival for fast matching on a CPU. `src/ssbench/xfeat.py` runs the authors' code and weights, `bench_xfeat.py` the comparison.
+
+**The estimator matters more than expected.** All earlier rounds use OpenCV's MAGSAC++ at 0.25 px. XFeat's authors use PoseLib's LO-RANSAC with looser thresholds, and with MAGSAC++ XFeat's sparse score on MegaDepth is 30.0 instead of 41.5.
+So here every method gets both estimators (thresholds from 0.25 to 6 px in total, not all of them for every method) and is shown at its own best setting. That setting is picked on the test pairs, for all methods alike.
+
+**Published scores reproduce** with the authors' settings (AUC@5): MegaDepth 41.5 sparse and 49.7 semi-dense (published 42.6, 50.2); ScanNet 16.3 and 18.3 (published 16.7, 18.4).
+ScanNet needed photos at full size (1296 px): the paper says VGA, but the script does not resize. At 640 px XFeat's sparse version reaches only 10.7.
+
+| AUC@5 / 10 / 20, 1500 pairs, 3 match orders | MegaDepth-1500 | ScanNet-1500 |
+|---|---|---|
+| **DASH upright + AdaLAM** (8192 / 4096 keypoints) | 65.4 / 78.5 / 87.3 | 16.1 / 30.7 / 44.7 |
+| XFeat sparse, authors' matching | 41.5 / 55.5 / 66.9 | 16.3 / 31.2 / 46.0 |
+| XFeat sparse 8192 + AdaLAM | 48.3 / 60.9 / 70.4 | 12.8 / 25.8 / 39.1 (4096) |
+| XFeat* semi-dense | 53.4 / 68.3 / 79.4 | 18.3 / 34.6 / 50.1 |
+| XFeat + LighterGlue | 59.1 / 73.0 / 82.8 | **20.0 / 36.4 / 51.8** |
+| ALIKED 2048, ratio test | 60.6 / 72.9 / 82.0 | 13.6 / 26.6 / 40.3 (640 px) |
+| ALIKED 2048 + LightGlue | 65.8 / 78.5 / 87.2 | not run with PoseLib |
+
+- **Outdoors DASH beats every XFeat variant**: +6.3 [+5.1, +7.6] over LighterGlue, +12.1 over XFeat*, +23.9 over sparse. On scene 0022 alone, which the filter settings never saw, +5.3 [+3.7, +6.9] over LighterGlue.
+- **Outdoors DASH equals ALIKED + LightGlue**: -0.3 [-1.4, +0.8]; +0.9 [-0.4, +2.3] on scene 0022, -2.2 [-3.7, -0.9] on scene 0015. DASH uses 8192 keypoints against 2048. With 2048 it is 4.7 behind.
+- **Indoors XFeat wins**: DASH equals the sparse version (-0.2 [-1.3, +0.9]), and loses to XFeat* by 2.2 [1.2, 3.3] and to LighterGlue by 3.9 [2.8, 4.9].
+
+Time on 2 CPU cores, median over 8 pairs, two photos plus matching, without pose estimation:
+
+| | 640 px | 1296 px | 1600 px |
+|---|---|---|---|
+| DASH + AdaLAM | 30 ms (2048) | 136 ms (4096) | 315 ms (8192) |
+| XFeat sparse | 160 ms | 525 ms | 385 ms at 1200 px |
+| XFeat* | 900 ms | 1328 ms | 1425 ms |
+| XFeat + LighterGlue | 1363 ms | 1714 ms | 1751 ms |
+| ALIKED + LightGlue | | | 8332 ms |
+
+DASH is C++ written for this kind of processor and XFeat is PyTorch. With its network in ONNX Runtime, XFeat's extraction would still take 2.3 to 3.6 times as long as DASH's (`scripts/time_xfeat_onnx.py`, estimated by swapping the network's time). On a GPU this comparison would look different; it was not measured.
+
+**Correction to rounds nine to twelve.** Their margins hold for MAGSAC++ at 0.25 px only. With each side at its best estimator, DASH's lead over plain ALIKED is +4.9 [+3.7, +6.1] on MegaDepth, not +6.1, and +2.5 [+1.5, +3.5] on ScanNet.
+At the same 2048 keypoints outdoors the two are level (+0.5 [-0.7, +1.8]). In the other direction, "ALIKED + LightGlue stays ahead" is no longer true outdoors for DASH at 8192.
+The comparisons between DASH's own variants in earlier rounds were not repeated with PoseLib.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -876,6 +916,10 @@ PYTHONPATH=src python -m ssbench.bench_lightglue_dash --root <dir> --cache work/
 modal run --detach scripts/modal_lightglue.py && modal volume get ssbench-lightglue ckpt.npz work/lg_gpu_best.npz
 PYTHONPATH=src python -m ssbench.bench_lightglue_dash --root <dir> --cache work/feat_cache --weights work/lg_gpu_best.npz --name "dash3d+lightglue gpu best" --stock --skip rootsift --out results/lightglue_dash_md1500.json
 PYTHONPATH=src python scripts/report_lightglue_dash.py results/lightglue_dash_md1500.json
+# round thirteen: clone github.com/verlab/accelerated_features, pip install poselib tqdm
+SSBENCH_XFEAT_DIR=<clone> PYTHONPATH=src python -m ssbench.bench_xfeat extract --root <dir> --cache <cache> --configs xfeat_1600_4096
+SSBENCH_XFEAT_DIR=<clone> PYTHONPATH=src python -m ssbench.bench_xfeat run --root <dir> --cache <cache> --out r.json --estimator poselib --thresholds .5 1 2.5 --methods "xfeat_1600_4096|lighterglue"      # poselib10k on ScanNet
+PYTHONPATH=src python scripts/report_xfeat.py results/xfeat_md1500.json results/xfeat_scannet.json > results/xfeat_report.md
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```

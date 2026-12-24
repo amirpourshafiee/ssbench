@@ -1,0 +1,29 @@
+{
+ "threads": 2,
+ "ms_per_photo": {
+  "640x480": {
+   "net_pytorch": 40.451150998706,
+   "net_onnx": 23.889234002126614,
+   "max_difference": 4.00543212890625e-05,
+   "xfeat_extract": 87.0453940005973,
+   "dash_extract": 30.23154400216299,
+   "xfeat_extract_with_onnx_estimate": 70.48347700401791
+  },
+  "1184x800": {
+   "net_pytorch": 83.9225819981948,
+   "net_onnx": 58.818209003220545,
+   "max_difference": 0.0009708404541015625,
+   "xfeat_extract": 187.52745199890342,
+   "dash_extract": 49.3784370009962,
+   "xfeat_extract_with_onnx_estimate": 162.42307900392916
+  },
+  "1600x1056": {
+   "net_pytorch": 167.76494900113903,
+   "net_onnx": 107.41447799955495,
+   "max_difference": 0.000484466552734375,
+   "xfeat_extract": 323.2762250008818,
+   "dash_extract": 72.74646400037454,
+   "xfeat_extract_with_onnx_estimate": 262.92575399929774
+  }
+ }
+}
