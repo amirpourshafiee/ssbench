@@ -809,6 +809,40 @@ DASH is C++ written for this kind of processor and XFeat is PyTorch. With its ne
 At the same 2048 keypoints outdoors the two are level (+0.5 [-0.7, +1.8]). In the other direction, "ALIKED + LightGlue stays ahead" is no longer true outdoors for DASH at 8192.
 The comparisons between DASH's own variants in earlier rounds were not repeated with PoseLib.
 
+## Round fourteen: viewpoint correction, and guided rematching (dropped)
+
+DASH describes square patches, so a slanted surface changes both what it detects and what it describes. Two ideas were built on AdaLAM's local maps and tuned on 400 pairs
+from 8 MegaDepth scenes outside every benchmark (photos of about 900 px, 2,560 keypoints, PoseLib). AUC@5 against plain DASH + AdaLAM (38.7) there:
+
+| idea | tuning pairs |
+|---|---|
+| guided rematching: match again near where the local map points, ratio test inside that circle (4 settings) | -1.6 to -0.3 |
+| describe again through the local map, same keypoints | -0.6 [-2.3, +1.2] |
+| **detect again** in a photo compressed to the other's view, up to 3 views | +2.7 [+1.5, +4.0] |
+| the same, plus preset 2x compressions when the first pass finds under 60 matches | +4.4 [+2.5, +6.5] |
+| control: twice the keypoints, no correction | +5.3 [+3.3, +7.2] |
+| both: twice the keypoints and the correction | +9.6 [+6.9, +12.3] |
+
+Guided rematching added matches but lowered their precision, and was dropped (-0.6 [-1.5, +0.5] on top of detecting again). Describing again alone does little because only about
+41% of shared keypoints have a counterpart within 3 px in the other photo: the detector is the limit under slant, not the descriptor.
+The fourth row is `DashPairMatcher(views=True)`. Its settings were fixed before any benchmark pair was scored, and nothing was changed afterwards.
+
+**Held-out result: a small gain indoors, next to nothing outdoors.** All 1500 pairs of each set, mean over 3 match orders. The estimator settings are those round thirteen found best for plain DASH.
+
+| AUC@5 | plain | twice the keypoints | viewpoint correction | correction minus plain | correction minus twice the keypoints |
+|---|---|---|---|---|---|
+| ScanNet, 4096, PoseLib | 16.2 | 16.5 | **17.5** | +1.3 [+0.6, +1.9] | +1.0 [+0.2, +1.7] |
+| MegaDepth, 8192, PoseLib | 65.5 | 65.5 | 66.0 | +0.5 [+0.1, +1.0] | +0.5 [-0.1, +1.2] |
+| MegaDepth, 8192, MAGSAC++ | 61.0 | 61.0 | 60.3 | -0.6 [-1.2, +0.0] | -0.7 [-1.4, +0.1] |
+
+- Outdoors the sign depends on the estimator, so read it as no gain.
+- The tuning gain did not carry over. The tuning pairs are harder (19% had fewer than 8 matches) and had fewer keypoints; which of the two matters was not tested.
+- Indoors DASH is still behind XFeat + LighterGlue (20.0, round thirteen).
+- It takes about twice as long: 802 against 380 ms per pair on MegaDepth, 470 against 182 ms on ScanNet (one thread, two pairs at a time). **It is off by default.**
+- An earlier synthetic estimate (246 to 1221 correct matches at a 2x slant) compared against the ratio test. AdaLAM alone already reaches 563 on such images.
+
+Report: `results/views_report.md`.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -920,6 +954,9 @@ PYTHONPATH=src python scripts/report_lightglue_dash.py results/lightglue_dash_md
 SSBENCH_XFEAT_DIR=<clone> PYTHONPATH=src python -m ssbench.bench_xfeat extract --root <dir> --cache <cache> --configs xfeat_1600_4096
 SSBENCH_XFEAT_DIR=<clone> PYTHONPATH=src python -m ssbench.bench_xfeat run --root <dir> --cache <cache> --out r.json --estimator poselib --thresholds .5 1 2.5 --methods "xfeat_1600_4096|lighterglue"      # poselib10k on ScanNet
 PYTHONPATH=src python scripts/report_xfeat.py results/xfeat_md1500.json results/xfeat_scannet.json > results/xfeat_report.md
+# round fourteen: viewpoint correction. ScanNet: --root <scannet1500> --side 1296 --kpts 4096 --estimators "poselib10k 4.5" --out results/views_scannet.json
+PYTHONPATH=src python -m ssbench.bench_views --root <dir> --side 1600 --kpts 8192 --estimators "poselib 2.5" "magsac 0.25" --out results/views_md1500.json
+PYTHONPATH=src python -m ssbench.bench_views --report results/views_md1500.json results/views_scannet.json > results/views_report.md
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```

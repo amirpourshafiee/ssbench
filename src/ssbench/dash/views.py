@@ -8,6 +8,9 @@ matched against the other photo's ordinary features. New matches are added to th
 When the first pass finds fewer than FEW matches there is little to learn a stretch from, so preset 2x compressions along both
 photo axes are tried on either photo (view synthesis, as in ASIFT, Morel and Yu 2009, and MODS, Mishkin et al. 2015), and the best of
 them then supplies the stretches. The settings were fixed on eight MegaDepth scenes outside every benchmark.
+
+On the benchmarks it gains 1.3 AUC@5 points indoors (ScanNet-1500) and next to nothing outdoors (MegaDepth-1500), for about twice the time,
+so it is off by default. See docs/experiments.md, round fourteen.
 """
 import cv2
 import numpy as np

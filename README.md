@@ -112,7 +112,7 @@ k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("
 | `native/`, `scripts/build_native.sh` | optional C++ core for DASH and the slow numeric loops (needs a C++17 compiler and pybind11). Without it, everything runs in Python |
 | `checkpoints/` | fine-tuned weights (v1 to v3) and fitted steerers |
 | `results/` | raw per-pair results (JSON), reports and figures |
-| `docs/experiments.md` | **the full experiment log**: all thirteen rounds, every table, and the commands that reproduce them |
+| `docs/experiments.md` | **the full experiment log**: all fourteen rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
 Tests: `PYTHONPATH=src:tests python -m pytest -q`. Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`
