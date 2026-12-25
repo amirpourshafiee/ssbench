@@ -40,7 +40,8 @@ def resamples(scenes, n=1000, seed=0):
 def compare(E, a, b, pairs, whole):
     """Difference a - b in AUC@5, its interval over pairs, and over whole scenes."""
     d = auc(E[a], pairs, (5,))[:, 0] - auc(E[b], pairs, (5,))[:, 0]
-    s = np.array([auc(E[a], ix[None], (5,))[0, 0] - auc(E[b], ix[None], (5,))[0, 0] for ix in whole])
+    one = lambda e, ix: auc(e[ix], np.arange(len(ix))[None], (5,))[0, 0]  # scenes differ in size, so these resamples differ in length
+    s = np.array([one(E[a], ix) - one(E[b], ix) for ix in whole])
     q = lambda x: tuple(np.percentile(x[1:], [2.5, 97.5]))
     return d[0], q(d), q(s)
 
