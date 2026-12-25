@@ -35,7 +35,7 @@ The test sets are scored once. Whatever comes out goes into `experiments.md`.
 
 ## Third look: saddle points and match growing (committed on 2026-12-25, before any of these scores existed)
 
-**What is tested.** Two options of `DashPairMatcher`, described in round sixteen of `experiments.md`: `saddles=True` fills the keypoint budget with saddle points where a photo has too few blobs, and `grow=True` lines up patches
+**What is tested.** Two options of `DashPairMatcher`, described in round seventeen of `experiments.md`: `saddles=True` fills the keypoint budget with saddle points where a photo has too few blobs, and `grow=True` lines up patches
 to make matches more exact and to find up to 2000 more keypoints per photo. Nothing is learned from data. Code and settings are those of the commit that adds this section.
 
 **What the settings were chosen on.** Eight MegaDepth scenes outside every benchmark, six TUM RGB-D indoor sequences, and the challenge's validation photos. At benchmark size (1600 px) the tuning pairs gave:
@@ -58,3 +58,6 @@ lies below, otherwise *undecided*. The same rule is applied to each other set on
 Secondary: method 1 minus plain DASH; method 2 minus twice the keypoints; methods 3 and 4 minus ALIKED + LightGlue and XFeat + LighterGlue as stored.
 
 **How much weight it carries.** This is the third use of the challenge's photos, and MegaDepth-1500 and ScanNet-1500 were used in many rounds. None of them informed these two options, but their results for plain DASH were known. The sets are scored once.
+
+**Added after scoring, 2026-12-25.** The baselines above lack viewpoint correction with twice the keypoints ("both"), which round sixteen meanwhile found to be DASH's best setting. It was scored on the same pairs, with the same code, estimators and
+match orders, to show what the two options add to it. It is a baseline and decided nothing.

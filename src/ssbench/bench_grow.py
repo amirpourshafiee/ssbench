@@ -5,7 +5,7 @@
       [--also "ALIKED + LightGlue=results/xfeat_md1500.json=aliked_1600_2048|lightglue|poselib 2.5"]
 
 Plain DASH, twice the keypoints and viewpoint correction come from the stored results of bench_views.py for the same pairs, other methods from those of
-bench_xfeat.py (--also label=file=key). Resumable.
+bench_xfeat.py (--also label=file=key). "both" is viewpoint correction with twice the keypoints, as in round sixteen. Resumable.
 """
 import argparse
 import json
@@ -20,6 +20,7 @@ from .metrics import resampled_auc
 TOP = dict(budget=2, saddles=True)
 CONFIGS = {"growing": dict(grow=True), "twice, saddles": TOP, "twice, saddles, growing": dict(TOP, grow=True), "twice, saddles, growing, viewpoint correction": dict(TOP, grow=True, views=True)}
 MAIN, PLAIN, TWICE, ALL = "twice, saddles, growing", "DASH + AdaLAM", "twice the keypoints", "twice, saddles, growing, viewpoint correction"
+BOTH = "both"
 
 
 def used(rec, estimator=None):
@@ -74,13 +75,15 @@ def report(new, old, also=None, estimator=None):
     extra += [f"{c.capitalize()} minus {o}: {show(difference(A, c, o))}." for o in O for c in (MAIN, ALL) if c in E]
     if ALL in E:
         extra.append(f"{ALL.capitalize()} minus viewpoint correction alone (half the keypoints): {show(difference(A, ALL, 'viewpoint correction'))}.")
+    if ALL in E and BOTH in E:
+        extra += [f"{ALL.capitalize()} minus the same without saddles and growing (both): {show(difference(A, ALL, BOTH))}."] + [f"Both minus {o}: {show(difference(A, BOTH, o))}." for o in O]
     if "twice, saddles" in E and MAIN in E:
         extra.append(f"Growing on top of twice the keypoints and saddles: {show(difference(A, MAIN, 'twice, saddles'))}.")
     if len(set(S)) >= 3 and MAIN in E:
-        G = aucs({**{c: E[c] for c in (PLAIN, TWICE, MAIN, ALL) if c in E}, **O}, S)
-        for c in (MAIN, ALL):
+        G = aucs({**{c: E[c] for c in (PLAIN, TWICE, MAIN, ALL, BOTH) if c in E}, **O}, S)
+        for c in (MAIN, ALL, BOTH):
             if c in E:
-                extra.append(f"{c.capitalize()} with whole scenes resampled: minus plain {show(difference(G, c, PLAIN))}, minus twice the keypoints {show(difference(G, c, TWICE))}" + "".join(f", minus {o} {show(difference(G, c, o))}" for o in O) + ".")
+                extra.append(f"{c.capitalize()} with whole scenes resampled: minus plain {show(difference(G, c, PLAIN))}, minus twice the keypoints {show(difference(G, c, TWICE))}" + "".join(f", minus {o} {show(difference(G, c, o))}" for o in [*O, *([BOTH] if c == ALL and BOTH in E else [])]) + ".")
     L += [""] + [f"- {x}" for x in extra]
     if 1 < len(set(S)) <= 20:
         L += ["", "| scene, AUC@5 | " + " | ".join(E) + " |", "|---|" + "---|" * len(E)]
@@ -97,7 +100,7 @@ def main():
     ap.add_argument("--kpts", type=int, default=8192)
     ap.add_argument("--estimators", nargs="+", default=["poselib 1"])
     ap.add_argument("--plain-estimators", nargs="+", help="for the methods without growing (default: the same)")
-    ap.add_argument("--configs", nargs="+", default=list(CONFIGS), choices=[*STORED, *CONFIGS])
+    ap.add_argument("--configs", nargs="+", default=[*CONFIGS, "both"], choices=[*STORED, *CONFIGS])
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--report")
     ap.add_argument("--against")
@@ -107,10 +110,10 @@ def main():
     if a.report:
         read = lambda f: json.loads(Path(f).read_text())
         return print(report(read(a.report), read(a.against), {n: read(f)[k] for n, f, k in (x.split("=", 2) for x in a.also)}, a.estimator))
-    configs = {c: {**STORED, **CONFIGS}[c] for c in a.configs}
+    configs = {**STORED, **CONFIGS}
     if a.plain_estimators:
         configs = {c: o if "grow" in o else dict(o, estimators=a.plain_estimators) for c, o in configs.items()}
-    run(a.root, a.out, a.side, a.kpts, a.estimators, a.workers, configs)
+    run(a.root, a.out, a.side, a.kpts, a.estimators, a.workers, a.configs, configs)
 
 
 if __name__ == "__main__":

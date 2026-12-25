@@ -4,59 +4,67 @@
  "side": 1600,
  "results": {
   "DASH + AdaLAM, 1 thread": {
-   "ms": 359.4,
+   "ms": 354.2,
    "matches": 1395
   },
   "twice the keypoints, 1 thread": {
-   "ms": 670.7,
+   "ms": 558.9,
    "matches": 2097
   },
   "viewpoint correction, 1 thread": {
-   "ms": 783.6,
+   "ms": 773.6,
    "matches": 1708
   },
+  "both, 1 thread": {
+   "ms": 1244.7,
+   "matches": 2588
+  },
   "growing, 1 thread": {
-   "ms": 513.3,
+   "ms": 506.1,
    "matches": 2966
   },
   "twice, saddles, 1 thread": {
-   "ms": 635.7,
+   "ms": 639.7,
    "matches": 2486
   },
   "twice, saddles, growing, 1 thread": {
-   "ms": 911.0,
+   "ms": 925.5,
    "matches": 4059
   },
   "twice, saddles, growing, viewpoint correction, 1 thread": {
-   "ms": 1806.8,
+   "ms": 1793.3,
    "matches": 4661
   },
   "DASH + AdaLAM, 2 threads": {
-   "ms": 239.9,
+   "ms": 249.0,
    "matches": 1395
   },
   "twice the keypoints, 2 threads": {
-   "ms": 359.3,
+   "ms": 355.8,
    "matches": 2097
   },
   "viewpoint correction, 2 threads": {
-   "ms": 531.8,
+   "ms": 522.9,
    "matches": 1708
   },
+  "both, 2 threads": {
+   "ms": 814.3,
+   "matches": 2588
+  },
   "growing, 2 threads": {
-   "ms": 342.8,
+   "ms": 363.1,
    "matches": 2966
   },
   "twice, saddles, 2 threads": {
-   "ms": 396.3,
+   "ms": 418.6,
    "matches": 2486
   },
   "twice, saddles, growing, 2 threads": {
-   "ms": 582.2,
+   "ms": 567.7,
    "matches": 4059
   },
   "twice, saddles, growing, viewpoint correction, 2 threads": {
-   "ms": 1179.6,
+   "ms": 1228.3,
    "matches": 4661
   }
  }

@@ -20,7 +20,9 @@ from .data import find_pairs_file, load_pairs, scale_intrinsics
 
 ORDERS, CHUNK = 3, 10
 # name: what differs from plain DASH + AdaLAM. budget: multiple of the keypoint budget; estimators: its own pose estimators; the rest are options of DashPairMatcher
-CONFIGS = {"DASH + AdaLAM": dict(), "twice the keypoints": dict(budget=2), "viewpoint correction": dict(views=True)}
+CONFIGS = {"DASH + AdaLAM": dict(), "twice the keypoints": dict(budget=2), "viewpoint correction": dict(views=True), "both": dict(budget=2, views=True)}
+
+THREE = ("DASH + AdaLAM", "twice the keypoints", "viewpoint correction")  # what rounds fourteen and fifteen ran; "both" came later
 
 
 def pose_errors(est, i, p, x, y, K0, K1):
@@ -61,7 +63,8 @@ def run_chunk(a):
     return out
 
 
-def run(root, out, side, kpts, estimators, workers=2, configs=CONFIGS):
+def run(root, out, side, kpts, estimators, workers=2, names=THREE, configs=CONFIGS):
+    configs = {c: configs[c] for c in names}
     pairs = load_pairs(find_pairs_file(root))
     meta = dict(data=Path(root).name, n_pairs=len(pairs), side=side, kpts=kpts, orders=ORDERS, estimators=estimators, scene=[Path(p.name0).parts[0] for p in pairs])
     res = json.loads(Path(out).read_text()) if Path(out).exists() else dict(meta=meta, configs={c: {} for c in configs})
@@ -106,11 +109,12 @@ def main():
     ap.add_argument("--kpts", type=int, default=8192)
     ap.add_argument("--estimators", nargs="+", default=["poselib 2.5"])
     ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--configs", nargs="+", choices=list(CONFIGS), default=list(THREE))
     ap.add_argument("--report", nargs="+")
     a = ap.parse_args()
     if a.report:
         return print("\n".join(report(json.loads(Path(f).read_text())) for f in a.report))
-    run(a.root, a.out, a.side, a.kpts, a.estimators, a.workers)
+    run(a.root, a.out, a.side, a.kpts, a.estimators, a.workers, a.configs)
 
 
 if __name__ == "__main__":

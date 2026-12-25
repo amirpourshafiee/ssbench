@@ -10,9 +10,9 @@ The matcher leaves matches, and AdaLAM an affine map for the neighbourhood of ea
 A grown match pairs a keypoint of one photo with a computed place in the other, where no keypoint need be. Growing matches from seeds is an old
 idea (Lhuillier and Quan 2002; Čech, Matas and Perďoch 2008). C++ in native/grow.cpp, NumPy versions here (suffix _py), about 15 times slower.
 
-With saddle points and twice the keypoints it adds 1.6 AUC@5 points on the landmarks of the Image Matching Challenge 2021 and 1.2 on ScanNet-1500,
-for about 1.4 times the time, when PoseLib estimates the pose. With OpenCV's MAGSAC++ it does not pay (1.2 points lost on MegaDepth-1500). So it is
-off by default. See docs/experiments.md, round sixteen.
+At twice the usual keypoints, with saddle points, it adds 1.6 AUC@5 points on the landmarks of the Image Matching Challenge 2021 and 1.2 on
+ScanNet-1500, for 1.6 times the time, when PoseLib estimates the pose. With OpenCV's MAGSAC++ it does not pay (1.2 points lost on MegaDepth-1500).
+So it is off by default. See docs/experiments.md, round seventeen.
 """
 import numpy as np
 

@@ -904,6 +904,65 @@ This is a second use of the test set, so weaker evidence than the first. Three m
 
 Reports: `results/imc_pt_views_report.md`, `results/imc_pp_views_report.md`.
 
+## Round sixteen: a second test on unseen photos (ETH3D), two missing baselines, and what each part contributes
+
+Rules: `docs/eth3d_protocol.md`, committed (d95c546) before any method ran on these photos. One amendment (106852a), made after seeing tuning scores and before any test score: the first pairs were too easy, so pairs now share
+5 to 30% of their 3D points, and three more scenes went from test to tuning. Settings were chosen on 8 tuning scenes and committed before scoring. Test: 17 indoor and outdoor scenes, 1462 pairs, each scored once per method.
+"Both" is viewpoint correction plus twice the keypoints. Intervals: over pairs, then over whole scenes.
+
+| method | AUC@5 / 10 / 20 | "both" minus it, AUC@5 | time per pair |
+|---|---|---|---|
+| **DASH, both** | **89.4 / 92.9 / 94.9** | | 0.49 s |
+| DASH, viewpoint correction | 88.3 / 92.1 / 94.4 | +1.1 [+0.6, +1.6], [+0.5, +1.8] | 0.49 s |
+| DASH, twice the keypoints | 87.3 / 91.5 / 94.1 | +2.1 [+1.5, +2.7], [+1.5, +2.7] | 0.25 s |
+| ALIKED 2048 + LightGlue | 86.2 / 90.6 / 93.4 | +3.2 [+2.0, +4.3], [+1.0, +6.0] | 8.4 s |
+| DASH + AdaLAM | 84.9 / 89.5 / 92.5 | +4.5 [+3.7, +5.4], [+3.6, +5.7] | 0.21 s |
+| DSP-SIFT, ratio test | 79.8 / 85.2 / 89.0 | +9.5 [+8.1, +10.9], [+5.9, +13.2] | |
+| RootSIFT, ratio test | 77.5 / 83.0 / 87.0 | +11.9 [+10.4, +13.4], [+8.2, +15.6] | |
+| ALIKED 2048, ratio test | 75.9 / 81.4 / 85.2 | +13.5 [+12.0, +15.0], [+9.4, +19.3] | |
+| XFeat 4096 + LighterGlue | 73.0 / 79.9 / 84.9 | +16.4 [+14.9, +17.9], [+13.5, +19.8] | |
+| ORB, ratio test | 37.7 / 46.2 / 54.1 | +51.7 [+49.8, +53.7], [+45.5, +59.0] | |
+
+Times: median of 11 pairs, 2 CPU cores, two photos plus matching, without pose estimation. The slowest pair took "both" 1.1 s. On a GPU this ratio would differ, probably in favour of ALIKED + LightGlue; it was not measured.
+
+By the rules: "both" beats viewpoint correction alone, and beats ALIKED + LightGlue as set up in this project (2048 keypoints).
+
+**That second result is weaker than it looks.** These checks were added after seeing it, to try to break it:
+
+| check | both | ALIKED 2048 + LightGlue | difference |
+|---|---|---|---|
+| all pairs | 89.4 | 86.2 | +3.2 [+2.0, +4.3], [+1.0, +6.0] |
+| without Courtyard, the scene that helps most | 89.3 | 87.2 | +2.0 [+1.0, +3.1], [+0.7, +3.4] |
+| only the 6 scenes in which no pair was dropped for a turned camera (530 pairs) | 91.6 | 90.1 | +1.5 [+0.1, +3.1], [+0.3, +3.1] |
+| **ALIKED with 4096 keypoints**, every fourth pair (366) | 89.0 | **86.9** | +2.1 [-0.2, +4.4], [-1.2, +5.2] |
+| the same, in those 6 scenes (133 pairs) | 89.5 | **89.8** | -0.3 |
+
+- **Keypoints matter.** DASH may use 16384. Given 4096, ALIKED + LightGlue is not separable from it on these pairs, and takes 17.8 s per pair. More than 4096 was not tried.
+- **Some photos were taken with the camera on its side.** The rules drop pairs turned against each other, but keep pairs in which both photos lie on their side, as in Observatory. ALIKED and LightGlue were trained on upright photos, so this may cost them some points.
+- So the fair summary is: **on these photos DASH with both additions is at least level with ALIKED + LightGlue, at about a seventeenth of its CPU time.** It is not shown to be more accurate in general. On landmarks (round fifteen), viewpoint correction alone was still 1.2 behind; "both" was not scored there.
+- ETH3D's 3D points, which decide which pairs are drawn, were found with SIFT. That may favour SIFT-like detectors, DASH included.
+- 0.5 px was the lowest threshold tried and was chosen for several rows, so those might gain a little from a lower one.
+
+**What each part contributes** (8192 keypoints unless stated; differences over pairs, then over scenes):
+
+| | AUC@5 | change |
+|---|---|---|
+| 1. RootSIFT upright, ratio test | 71.0 | |
+| 2. AdaLAM in place of the ratio test | 71.0 | 0.0 [-1.1, +1.1], [-2.0, +2.0] |
+| 3. DASH's detector in place of SIFT's | 80.0 | **+9.0** [+7.7, +10.4], [+6.3, +12.5] |
+| 4. DASH's descriptor in place of RootSIFT = DASH | 85.3 | **+5.3** [+4.3, +6.4], [+4.0, +6.6] |
+| DASH, a ratio test in place of AdaLAM | 85.4 | +0.1 [-0.8, +1.0], [-1.0, +1.2] |
+| DASH, an orientation per keypoint in place of upright | 85.5 | +0.2 [-0.9, +1.2], [-1.4, +1.7] |
+| DASH, 2048 keypoints | 65.9 | **-19.4** [-21.1, -17.7], [-24.9, -15.0] |
+| DASH, 16384 keypoints | 87.3 | +2.4 [+1.6, +3.1], [+1.2, +3.7] |
+| DASH, viewpoint correction | 88.3 | +3.4 [+2.6, +4.2], [+2.7, +4.2] |
+
+- The detector and the descriptor carry the gain over SIFT, and the large keypoint budget carries even more. With 2048 keypoints DASH falls behind RootSIFT with 8192, and behind ALIKED with 2048.
+- **AdaLAM adds nothing here** once the ratio test may choose its ratio. On MegaDepth-1500 it added 2.8 (round ten). Neither does assuming upright photos.
+- Step 1 is below plain RootSIFT (77.5): dropping SIFT's orientations hurts SIFT, although not DASH.
+
+Reports: `results/eth3d_report.md`, `results/eth3d_choices.json`, `results/eth3d_test_aliked4096.json`.
+
 ## Speed: matching 8-bit descriptors as 8-bit numbers
 
 DASH stores 8-bit descriptors but matched them as 32-bit floats. `native/match_i8.cpp` uses the processor's 8-bit dot products instead: AVX-512 VNNI, AVX-VNNI, or ARM SDOT
@@ -989,7 +1048,7 @@ python scripts/modal_gpu.py photos <dir> && modal run scripts/modal_gpu.py      
 PYTHONPATH=src python scripts/check_gpu_accuracy.py --root <dir> --pairs 200 --out results/gpu_accuracy.json      # --views --pairs 60 for the last row; --device cpu without a GPU
 ```
 
-## Round sixteen: match growing and saddle points
+## Round seventeen: match growing and saddle points
 
 Two additions that learn nothing from data and need no GPU. Both are off by default.
 
@@ -1036,17 +1095,19 @@ One detail mattered: DASH's pyramid starts at a blur of 1 px. With patches from 
 
 ### Held-out results
 
-Question, pass rule and settings were committed first (`docs/imc_protocol.md`, third look, commit 96c529f), then every set was scored once. AUC@5, PoseLib unless noted, mean over 3 match orders:
+Question, pass rule and settings were committed first (`docs/imc_protocol.md`, third look, commit 96c529f), then every set was scored once. The "both" row was added afterwards: viewpoint correction with twice the keypoints is DASH's best
+setting so far (round sixteen), and without it one cannot tell what the new options add to that. It is a baseline and decided nothing. AUC@5, PoseLib unless noted, mean over 3 match orders:
 
 | | PhotoTourism, 1800 pairs | PragueParks, 600 | MegaDepth, 1500 | MegaDepth, MAGSAC++ | ScanNet, 1500 | time per pair, 1 / 2 threads |
 |---|---|---|---|---|---|---|
-| plain DASH, 8192 keypoints (ScanNet 4096) | 62.6 | 63.5 | 65.5 | 61.0 | 16.2 | 0.36 / 0.24 s |
-| growing | 64.4 | 65.1 | 66.1 | 59.8 | 16.8 | 0.51 / 0.34 s |
-| viewpoint correction | 66.0 | 66.5 | 66.0 | 60.3 | 17.5 | 0.78 / 0.53 s |
-| twice the keypoints | 64.9 | 65.9 | 65.5 | 61.0 | 16.5 | 0.67 / 0.36 s |
-| twice, saddle points | 65.1 | 65.6 | 65.3 | 60.9 | 17.1 | 0.64 / 0.40 s |
-| **twice, saddle points, growing** | 66.4 | 66.3 | 66.1 | 59.8 | 17.7 | 0.91 / 0.58 s |
-| **the same with viewpoint correction** | **68.7** | 68.5 | **66.6** | 60.3 | 19.1 | 1.81 / 1.18 s |
+| plain DASH, 8192 keypoints (ScanNet 4096) | 62.6 | 63.5 | 65.5 | 61.0 | 16.2 | 0.35 / 0.25 s |
+| growing | 64.4 | 65.1 | 66.1 | 59.8 | 16.8 | 0.51 / 0.36 s |
+| viewpoint correction | 66.0 | 66.5 | 66.0 | 60.3 | 17.5 | 0.77 / 0.52 s |
+| twice the keypoints | 64.9 | 65.9 | 65.5 | 61.0 | 16.5 | 0.56 / 0.36 s |
+| twice, saddle points | 65.1 | 65.6 | 65.3 | 60.9 | 17.1 | 0.64 / 0.42 s |
+| **twice, saddle points, growing** | 66.4 | 66.3 | 66.1 | 59.8 | 17.7 | 0.93 / 0.57 s |
+| both: twice, viewpoint correction | 67.6 | 68.5 | 66.0 | 60.3 | 17.5 | 1.25 / 0.81 s |
+| **everything: both, saddle points, growing** | **68.7** | 68.5 | **66.6** | 60.3 | 19.1 | 1.79 / 1.23 s |
 | ALIKED 2048 + LightGlue (stored) | 67.2 | **69.3** | 65.8 | **63.1** | | |
 | XFeat 4096 + LighterGlue (stored) | 59.6 | 62.6 | 59.1 | 54.5 | **20.0** | |
 
@@ -1061,19 +1122,21 @@ Times: 12 MegaDepth-1500 pairs, best of 3, nothing else running, without pose es
 | MegaDepth | +0.7 [+0.1, +1.3] with PoseLib, -1.2 [-2.0, -0.4] with MAGSAC++ | (two scenes) | no gain: the estimators disagree |
 | ScanNet | +1.2 [+0.5, +2.0] | +0.4 to +2.1 | gain |
 
-The secondary questions:
+Secondary questions:
 
 - **Growing at the usual budget** minus plain DASH: PhotoTourism +1.8 [+1.2, +2.4], PragueParks +1.6 [+0.8, +2.6], ScanNet +0.6 [-0.1, +1.4], MegaDepth +0.6 [-0.1, +1.4] with PoseLib and -1.2 [-2.1, -0.3] with MAGSAC++.
-- **Saddle points alone** minus twice the keypoints: +0.3 [+0.0, +0.5], -0.2 [-0.7, +0.3], -0.2 [-0.4, +0.2] and +0.6 [+0.1, +1.0] in the order of the first table. Next to nothing, because blobs fill most of the budget at these photo sizes.
-- **Everything together** minus ALIKED + LightGlue: PhotoTourism +1.5 [+0.7, +2.4] (over whole scenes -0.8 to +4.1), PragueParks -0.9 [-2.6, +1.0], MegaDepth +0.8 [-0.1, +1.8] with PoseLib and -2.8 [-3.7, -1.8] with MAGSAC++.
-  Minus XFeat + LighterGlue on ScanNet: -0.8 [-1.9, +0.2]. Viewpoint correction and the rest add up: twice the keypoints, saddle points and growing bring +2.7, +2.0, +0.6 and +1.7 on top of viewpoint correction alone.
+- **Saddle points alone** minus twice the keypoints: PhotoTourism +0.3 [+0.0, +0.5], PragueParks -0.2 [-0.7, +0.3], MegaDepth -0.2 [-0.4, +0.2], ScanNet +0.6 [+0.1, +1.0]. Next to nothing, because blobs fill most of the budget at these sizes.
+- **Everything minus "both"**, so what the two options add to DASH's best setting: PhotoTourism +1.0 [+0.5, +1.6] (+0.5 to +1.6 over whole scenes), PragueParks -0.0 [-0.7, +0.8], MegaDepth +0.6 [+0.1, +1.2] with PoseLib and
+  +0.0 [-0.8, +0.9] with MAGSAC++, ScanNet +1.6 [+0.9, +2.3] (+0.9 to +2.4). It takes about 1.5 times as long.
+- **Everything minus ALIKED + LightGlue**: PhotoTourism +1.5 [+0.7, +2.4] (-0.8 to +4.1 over whole scenes), PragueParks -0.9 [-2.6, +1.0], MegaDepth +0.8 [-0.1, +1.8] with PoseLib and -2.8 [-3.7, -1.8] with MAGSAC++.
+  "Both" alone: +0.4 [-0.5, +1.4], -0.9 [-2.5, +0.9], +0.2 [-0.8, +1.2] and -2.8 [-3.7, -1.7]. On ScanNet, minus XFeat + LighterGlue: everything -0.8 [-1.9, +0.2], "both" -2.4 [-3.5, -1.3].
 
 How to read this:
 
-- **With PoseLib and everything switched on, DASH keeps up with ALIKED + LightGlue** on three outdoor sets, without a neural network. It uses up to 16384 keypoints against ALIKED's 2048, and ALIKED with more keypoints was not tried.
-  It was the third look at the challenge's photos, and over whole scenes the lead on PhotoTourism is not sure. Piazza San Marco alone went from 58.2 (plain) to 77.4.
-- **Growing needs an estimator that averages over many matches.** With OpenCV's MAGSAC++ it does not pay: a loss on MegaDepth-1500, and on the tuning pairs no gain at any threshold from 0.125 to 2 px (-2.1 to -0.1 points).
-  Why was not examined. PoseLib is also the better estimator for every DASH variant here.
+- **Growing is a real but small gain, and only with PoseLib.** With OpenCV's MAGSAC++ it does not pay: a loss on MegaDepth-1500, and on the tuning pairs no gain at any threshold from 0.125 to 2 px (-2.1 to -0.1 points). Why was not examined.
+  PoseLib is also the better estimator for every DASH variant here.
+- **At its best DASH is about level with ALIKED + LightGlue outdoors when PoseLib estimates the pose**, as in round sixteen. Most of the way there is viewpoint correction and twice the keypoints, not this round. DASH may use 16384 keypoints,
+  ALIKED had 2048, and round sixteen found that ALIKED + LightGlue gains from 4096. This was the third look at the challenge's photos, and part of the lead is one scene, Piazza San Marco (58.2 plain, 77.4 with everything).
 - The gain is smaller than on the tuning pairs, as in round fourteen.
 - On small photos the two options helped most (tuning pairs, about 900 px on the long side), and the pose threshold should be tight there: growing on top of saddle points brought +2.3 [+0.9, +3.7] at 1 px and +0.7 [-0.8, +2.3] at 2.5 px.
 - About a third of the time for growing goes into a second AdaLAM run over the kept matches. Using the maps of the first run would save it. This was noticed after scoring, so it was left alone.
@@ -1199,7 +1262,12 @@ PYTHONPATH=src python -m ssbench.imc --src <validation-phototourism> --out <val>
 PYTHONPATH=src python -m ssbench.imc --src <test-gt-phototourism> --out <test>
 bash scripts/run_imc.sh <val> <cache> val.json all && PYTHONPATH=src python scripts/report_imc.py choose val.json choices.json
 bash scripts/run_imc.sh <test> <cache> test.json choices.json && PYTHONPATH=src python scripts/report_imc.py test <test> test.json choices.json
-# round sixteen: match growing and saddle points, on the folders of the rounds above. The stored results of bench_views.py supply the baselines
+# round sixteen: <scene>_dslr_undistorted.7z from https://www.eth3d.net/data/, one folder per scene, photos reduced to 1600 px. The scene lists are in docs/eth3d_protocol.md
+PYTHONPATH=src python -m ssbench.eth3d --src <scenes> --out <tune> --scenes door lounge pipes ... && PYTHONPATH=src python -m ssbench.eth3d --src <scenes> --out <test> --scenes ...
+PYTHONPATH=src python scripts/run_eth3d.py tune <tune> <cache> tune.json choices.json      # and ssbench.bench_views --root <tune> at 1024 and 1600 px, then report_eth3d.py views_choices
+PYTHONPATH=src python scripts/run_eth3d.py test <test> <cache> test.json choices.json && PYTHONPATH=src python scripts/run_eth3d_views.py <test> views_choices.json test_views
+PYTHONPATH=src python scripts/report_eth3d.py report <test> test.json choices.json views_choices.json test_views_*.json > results/eth3d_report.md
+# round seventeen: match growing and saddle points, on the folders of the rounds above. The stored results of bench_views.py supply the baselines
 PYTHONPATH=src python -m ssbench.bench_grow --root <test> --side 1600 --kpts 8192 --estimators "poselib10k 2.5" --out results/grow_imc_pt.json       # PragueParks: --side 1024 --estimators "poselib10k 4"
 PYTHONPATH=src python -m ssbench.bench_grow --root <megadepth1500> --side 1600 --kpts 8192 --estimators "poselib 2.5" "magsac 0.25" --out results/grow_md1500.json      # ScanNet: --side 1296 --kpts 4096 --estimators "poselib10k 4.5"
 bash scripts/report_grow.sh > results/grow_report.md && PYTHONPATH=src python scripts/time_grow.py --root <megadepth1500> --pairs 12 --out results/grow_timing.json

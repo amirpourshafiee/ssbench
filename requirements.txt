@@ -8,3 +8,4 @@ pytest
 pybind11  # only to build the optional C++ core (scripts/build_native.sh)
 OpenEXR  # only to train DASH on posed scenes
 h5py  # only for the Image Matching Challenge data (ssbench.imc)
+pycolmap; platform_machine != "aarch64"  # only for the DSP-SIFT baseline; no wheel for Linux ARM

@@ -36,6 +36,13 @@ def test_report_adds_stored_errors_of_other_methods():
     assert "- Twice, saddles, growing minus other: +100.0 [+100.0, +100.0]." in t and "minus other +100.0" in t
 
 
+def test_report_isolates_what_the_options_add_to_viewpoint_correction():
+    old = results({"DASH + AdaLAM": 90.0, "twice the keypoints": 90.0, "viewpoint correction": 90.0})
+    t = B.report(results({B.MAIN: 0.0, B.ALL: 0.0, "both": 90.0}), old, {"other": {str(i): [1, 0.0, 0.0] for i in range(24)}})
+    assert "minus the same without saddles and growing (both): +100.0 [+100.0, +100.0]." in t
+    assert "- Both minus other: -100.0 [-100.0, -100.0]." in t and "minus other +0.0 [+0.0, +0.0], minus both +100.0" in t
+
+
 def test_report_can_use_another_estimator():
     old, new = results({"DASH + AdaLAM": 90.0, "twice the keypoints": 90.0}), results({B.MAIN: 90.0})
     for res, e in ((old, 0.0), (new, 90.0)):
@@ -85,7 +92,7 @@ def dataset(tmp_path):
 def test_run_sets_the_options_of_each_method_and_only_those(dataset, tmp_path):
     out = tmp_path / "r.json"
     configs = {B.MAIN: dict(B.TOP, grow=True), "plain": dict(estimators=["poselib 2"]), "growing": dict(grow=True)}
-    V.run(dataset, str(out), 640, 900, ["poselib 1"], 1, configs)
+    V.run(dataset, str(out), 640, 900, ["poselib 1"], 1, list(configs), configs)
     r = json.loads(out.read_text())["configs"]
     both, plain, grown = (r[c]["0"] for c in configs)
     assert both["kpts"] == 1800 and plain["kpts"] == grown["kpts"] == 900
@@ -93,7 +100,7 @@ def test_run_sets_the_options_of_each_method_and_only_those(dataset, tmp_path):
     assert list(plain["err"]) == ["poselib 2"] and list(both["err"]) == ["poselib 1"]
     assert max(both["err"]["poselib 1"]) < 2
     alone = tmp_path / "alone.json"
-    V.run(dataset, str(alone), 640, 900, ["poselib 2"], 1, {"plain": {}})
+    V.run(dataset, str(alone), 640, 900, ["poselib 2"], 1, ["plain"], {"plain": {}})
     assert json.loads(alone.read_text())["configs"]["plain"]["0"]["err"] == plain["err"]  # nothing is left over from the method before
     with pytest.raises(ValueError, match="other settings"):
-        V.run(dataset, str(out), 640, 900, ["poselib 1"], 1, {"plain": {}})
+        V.run(dataset, str(out), 640, 900, ["poselib 1"], 1, ["plain"], {"plain": {}})
