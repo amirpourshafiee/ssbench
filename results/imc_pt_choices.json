@@ -1,0 +1,34 @@
+{
+ "dash_upright_8192|adalam": [
+  "dash_upright_1600_8192|adalam",
+  "2.5"
+ ],
+ "dash3d_2048|adalam": [
+  "dash3d_1024_2048|adalam",
+  "1.5"
+ ],
+ "rootsift_2048|ratio0.8": [
+  "rootsift_1024_2048|ratio0.8",
+  "1"
+ ],
+ "aliked_2048|ratio0.9": [
+  "aliked_1600_2048|ratio0.9",
+  "1.5"
+ ],
+ "xfeat_4096|mnn": [
+  "xfeat_1024_4096|mnn",
+  "1.5"
+ ],
+ "xfeat_star_10000|star": [
+  "xfeat_star_1600_10000|star",
+  "1.5"
+ ],
+ "xfeat_4096|lighterglue": [
+  "xfeat_1600_4096|lighterglue",
+  "2.5"
+ ],
+ "aliked_2048|lightglue": [
+  "aliked_1024_2048|lightglue",
+  "1.5"
+ ]
+}

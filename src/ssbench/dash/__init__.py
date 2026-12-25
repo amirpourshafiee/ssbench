@@ -47,13 +47,20 @@ class DashPairMatcher:
     angle=None finds it by voting: the strongest `votes` keypoints are matched with per-keypoint orientations, and the most common
     angle difference wins. angle=<radians> uses a known rotation (from gravity, say); angle=0 assumes upright photos.
     consistent=True keeps the matches that agree with their neighbours (AdaLAM, see ssbench/adalam.py) instead of those that pass the ratio test.
+    views=True also detects again in photos compressed to each other's viewpoint (see views.py). It implies consistent=True.
     """
-    def __init__(self, max_keypoints=8192, model=DEFAULT_MODEL, pool=0, ratio=0.8, votes=2048, threshold=0.004, threads=None, backend=None, consistent=False):
+    def __init__(self, max_keypoints=8192, model=DEFAULT_MODEL, pool=0, ratio=0.8, votes=2048, threshold=0.004, threads=None, backend=None, consistent=False, views=False):
         kw = dict(model=model, pool=pool, threshold=threshold, threads=threads or _threads(), backend=backend)
         self.a, self.b, self.pool, self.ratio, self.votes = DASH(max_keypoints, **kw), DASH(max_keypoints, **kw), pool, ratio, votes
-        self.consistent = consistent
+        self.consistent, self.views, self.threads = consistent, views, kw["threads"]
     def match(self, img0, img1, angle=None):
         """gray uint8 images -> (matched points in img0, in img1, info)."""
         f = (core if self.a.backend == "native" else pure).match_pair
-        k0, k1, i, j, r, ang, share = f(self.a.e, self.b.e, np.ascontiguousarray(img0), np.ascontiguousarray(img1), self.pool, self.ratio, self.votes, angle, self.consistent)
-        return k0[i, :2], k1[j, :2], dict(rotation_deg=float(np.degrees(ang)), vote_share=float(share), ratios=r, n_keypoints=(len(k0), len(k1)))
+        img0, img1 = np.ascontiguousarray(img0), np.ascontiguousarray(img1)
+        f0, f1, i, j, r, ang, share, maps = f(self.a.e, self.b.e, img0, img1, self.pool, self.ratio, self.votes, angle, self.consistent or self.views)
+        out, passes = (f0[0][i, :2], f1[0][j, :2], r), 0
+        if self.views:
+            from .views import extend
+
+            out, passes = extend(self.a, img0, img1, f0, f1, out, maps, ang, self.threads)
+        return out[0], out[1], dict(rotation_deg=float(np.degrees(ang)), vote_share=float(share), ratios=out[2], n_keypoints=(len(f0[0]), len(f1[0])), view_passes=passes)

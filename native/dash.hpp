@@ -3,6 +3,7 @@
 #pragma once
 #include <cstdint>
 #include <vector>
+#include "core.hpp"
 
 namespace dash {
 
@@ -87,7 +88,8 @@ class Extractor {
   void sample(float x, float y, float sigma_step, float blur, float c, float s, int n, float* out) const;
 };
 
-struct PairResult { std::vector<KeyPoint> k[2]; std::vector<int> ia, ib; std::vector<float> ratio; float angle = 0, support = 0; };
+struct PairResult { std::vector<KeyPoint> k[2]; std::vector<int> ia, ib; std::vector<float> ratio; float angle = 0, support = 0; std::vector<int8_t> d[2]; std::vector<core::LocalMap> maps; };
+// d: descriptors of k. maps: the local maps AdaLAM accepted (consistent = true only).
 // pool > 0 uses the learned scorer. find_rotation = false uses `given` (radians, second photo relative to the first).
 PairResult match_pair(Extractor& E0, Extractor& E1, const uint8_t* a, int wa, int ha, const uint8_t* b, int wb, int hb, int pool, float ratio, int votes, bool find_rotation, float given, bool consistent = false);
 }  // namespace dash

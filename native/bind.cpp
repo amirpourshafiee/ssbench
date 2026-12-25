@@ -1,6 +1,7 @@
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+#include <cstring>
 #include "core.hpp"
 #include "dash.hpp"
 namespace py = pybind11; using namespace dash;
@@ -11,6 +12,7 @@ static void chk(const py::array_t<uint8_t, py::array::c_style>& a) { if (a.ndim(
 using D_ = py::array_t<double, py::array::c_style | py::array::forcecast>; using I_ = py::array_t<int, py::array::c_style | py::array::forcecast>; using L_ = py::array_t<int64_t, py::array::c_style | py::array::forcecast>;
 template <class T> static py::array_t<T> vec(const std::vector<T>& v) { return py::array_t<T>(v.size(), v.data()); }
 static void two(const py::array& a, const char* what) { if (a.ndim() != 2 || a.shape(1) != 2) throw std::invalid_argument(std::string(what) + " must be N x 2"); }
+static py::array_t<float> outm(const std::vector<core::LocalMap>& v) { py::array_t<float> L({(ssize_t)v.size(), (ssize_t)9}); if (!v.empty()) std::memcpy(L.mutable_data(), v.data(), sizeof(core::LocalMap) * v.size()); return L; }
 PYBIND11_MODULE(_native, m) {
   py::class_<Params>(m, "Params").def(py::init<>())
 #define R(x) .def_readwrite(#x, &Params::x)
@@ -56,10 +58,11 @@ PYBIND11_MODULE(_native, m) {
     two(p0, "points"); two(p1, "points"); const ssize_t n = p0.shape(0); if (nn.size() != n || r.size() != n || mu.size() != n || !(A0 > 0 && A1 > 0) || q.min_inliers < 1) throw std::invalid_argument("bad adalam input");
     for (ssize_t i = 0; i < n; i++) if (nn.data()[i] >= p1.shape(0)) throw std::out_of_range("match index"); auto opt = [](py::object o, ssize_t k) { if (o.is_none()) return F(0); F f = o.cast<F>(); if (f.size() != k) throw std::invalid_argument("one value per keypoint"); return f; };
     F x = opt(s0, n), y = opt(s1, p1.shape(0)), u = opt(a0, n), v = opt(a1, p1.shape(0)); F c(n); auto d = [](F& f) { return f.size() ? f.data() : nullptr; };
-    bool ok = core::adalam(p0.data(), p1.data(), n, nn.data(), r.data(), (const uint8_t*)mu.data(), d(x), d(y), d(u), d(v), A0, A1, q, th, c.mutable_data()); return py::make_tuple(ok, c); });
+    std::vector<core::LocalMap> maps; bool ok = core::adalam(p0.data(), p1.data(), n, nn.data(), r.data(), (const uint8_t*)mu.data(), d(x), d(y), d(u), d(v), A0, A1, q, th, c.mutable_data(), &maps); return py::make_tuple(ok, c, outm(maps)); });
   m.def("vote_rotation", [](F d) { float a, s; core::vote_rotation(d.data(), d.size(), a, s); return py::make_tuple(a, s); });
   using U8 = py::array_t<uint8_t, py::array::c_style | py::array::forcecast>;
   m.def("match_pair", [](Extractor& x, Extractor& y, U8 a, U8 b, int pool, float ratio, int votes, py::object angle, bool consistent) { chk(a); chk(b); if (&x == &y) throw std::invalid_argument("needs two extractors"); if (!x.mdl.out_dim || !y.mdl.out_dim || (pool > 0 && (!x.mdl.s_hidden || !y.mdl.s_hidden || x.prm.max_keypoints < 1))) throw std::runtime_error("model is missing a part this mode needs");
     PairResult o; const bool find = angle.is_none(); const float g = find ? 0.f : angle.cast<float>(); { py::gil_scoped_release gl; o = match_pair(x, y, a.data(), a.shape(1), a.shape(0), b.data(), b.shape(1), b.shape(0), pool, ratio, votes, find, g, consistent); }
-    return py::make_tuple(outk(o.k[0])[0], outk(o.k[1])[0], vec(o.ia), vec(o.ib), vec(o.ratio), o.angle, o.support); }, py::arg("e0"), py::arg("e1"), py::arg("img0"), py::arg("img1"), py::arg("pool"), py::arg("ratio"), py::arg("votes"), py::arg("angle") = py::none(), py::arg("consistent") = false);
+    py::list f; for (int s = 0; s < 2; s++) { auto t = outk(o.k[s]); py::array_t<int8_t> d({(ssize_t)o.k[s].size(), (ssize_t)x.mdl.out_dim}); std::copy(o.d[s].begin(), o.d[s].end(), d.mutable_data()); f.append(py::make_tuple(t[0], t[1], d)); }
+    return py::make_tuple(f[0], f[1], vec(o.ia), vec(o.ib), vec(o.ratio), o.angle, o.support, outm(o.maps)); }, py::arg("e0"), py::arg("e1"), py::arg("img0"), py::arg("img1"), py::arg("pool"), py::arg("ratio"), py::arg("votes"), py::arg("angle") = py::none(), py::arg("consistent") = false);
 }
