@@ -79,9 +79,10 @@ def test_choosing_keypoints_keeps_labels_right(tmp_path):
 def small_model(_=None):
     from kornia.feature import LightGlue
 
-    torch.manual_seed(0)
-    # an unknown descriptor name would load weights, so build the network untrained
-    return LightGlue(None, input_dim=128, descriptor_dim=64, num_heads=2, n_layers=2, add_scale_ori=True, scale_coef=.03, depth_confidence=-1, width_confidence=-1)
+    with torch.random.fork_rng():  # same weights every time, without resetting the seed that train() has set
+        torch.manual_seed(0)
+        # an unknown descriptor name would load weights, so build the network untrained
+        return LightGlue(None, input_dim=128, descriptor_dim=64, num_heads=2, n_layers=2, add_scale_ori=True, scale_coef=.03, depth_confidence=-1, width_confidence=-1)
 
 
 def test_forward_equals_kornia(tmp_path):
@@ -101,11 +102,34 @@ def test_warm_start_equals_mapping_the_descriptors():
     torch.testing.assert_close(L.apply_warm_start(m, A, c).input_proj(x), want, atol=1e-4, rtol=1e-4)
 
 
+def settings(folder, name="c.pt", **kw):
+    return SimpleNamespace(**dict(dict(data=folder, out=str(folder / name), warm=None, steps=30, batch=2, kpts=40, warmup=2, lr=1e-3, seed=0, workers=0,
+                                       val_every=15, val_pairs=4, log_every=10, last_layer_only=False), **kw))
+
+
+@pytest.mark.parametrize("workers", [0, 2])
+def test_a_seed_repeats_a_training_run(tmp_path, monkeypatch, workers):
+    fake_data(tmp_path)
+    monkeypatch.setattr(L, "new_model", small_model)
+    losses = []
+    for name, seed in (("a.pt", 1), ("b.pt", 1), ("c.pt", 2)):
+        a = settings(tmp_path, name, steps=6, val_every=3, seed=seed, workers=workers)
+        L.train(a)
+        losses.append([r["loss"] for r in torch.load(a.out, weights_only=False)["log"]])
+    assert losses[0] == pytest.approx(losses[1], abs=1e-4)
+    assert abs(losses[0][-1] - losses[2][-1]) > 1e-3
+
+
+def test_augmentation_differs_from_draw_to_draw(tmp_path):
+    fake_data(tmp_path)
+    T = L.Pairs(tmp_path, 40, True)
+    assert len({float(T[0]["image0"]["scales"].sum()) for _ in range(5)}) == 5
+
+
 def test_training_lowers_the_loss_and_resumes(tmp_path, monkeypatch):
     fake_data(tmp_path)
     monkeypatch.setattr(L, "new_model", small_model)
-    a = SimpleNamespace(data=tmp_path, out=str(tmp_path / "c.pt"), warm=None, steps=30, batch=2, kpts=40, warmup=2, lr=3e-3, seed=0, workers=0, val_every=15,
-                        val_pairs=4, log_every=10, last_layer_only=False)
+    a = settings(tmp_path)
     L.train(a)
     log = torch.load(a.out, weights_only=False)["log"]
     assert [r["step"] for r in log] == [0, 15, 30] and log[-1]["loss"] < log[0]["loss"]
