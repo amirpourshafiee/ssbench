@@ -11,6 +11,7 @@ from .layout import LAYOUTS
 HERE = os.path.dirname(__file__)
 DEFAULT_MODEL = os.path.join(HERE, "model.npz")
 MODEL_3D = os.path.join(HERE, "model_3d.npz")  # upright photos: projection and keypoint scorer trained on posed 3D pairs
+LAST = 1e-3  # response weight that ranks every saddle point behind every blob
 
 def _module(backend):
     """The implementation behind a backend name: each has Extractor and match_pair. The GPU one is loaded only when asked for."""
@@ -62,19 +63,30 @@ class DashPairMatcher:
     consistent=True keeps the matches that agree with their neighbours (AdaLAM, see ssbench/adalam.py) instead of those that pass the ratio test.
     backend="gpu" does all of it on a graphics processor (device: "cuda", "mps", ...; None takes the first one found).
     views=True also detects again in photos compressed to each other's viewpoint (see views.py). It implies consistent=True.
+    saddles=True fills the rest of max_keypoints with saddle points of the brightness where a photo has too few blobs. Where the blobs fill it, nothing changes.
+    grow=True makes the matches more exact and looks for up to 2000 keypoints of each photo that have none, by lining up patches (see grow.py); grow=<number>
+    sets another limit. It implies consistent=True and runs on the CPU with any backend. A grown match pairs a keypoint of one photo with a computed place in the
+    other. In info, `grown` marks these matches; their ratio is given as 1, since no descriptors were compared.
     """
-    def __init__(self, max_keypoints=8192, model=DEFAULT_MODEL, pool=0, ratio=0.8, votes=2048, threshold=0.004, threads=None, backend=None, consistent=False, views=False, device=None):
-        kw = dict(model=model, pool=pool, threshold=threshold, threads=threads or _threads(), backend=backend, device=device)
+    def __init__(self, max_keypoints=8192, model=DEFAULT_MODEL, pool=0, ratio=0.8, votes=2048, threshold=0.004, threads=None, backend=None, consistent=False, views=False, device=None, saddles=False, grow=False):
+        kw = dict(model=model, pool=pool, threshold=threshold, threads=threads or _threads(), backend=backend, device=device, **(dict(saddles=True, saddle_weight=LAST) if saddles else {}))
         self.a, self.b, self.pool, self.ratio, self.votes = DASH(max_keypoints, **kw), DASH(max_keypoints, **kw), pool, ratio, votes
-        self.consistent, self.views, self.threads = consistent, views, kw["threads"]
+        self.consistent, self.views, self.grow, self.threads = consistent, views, grow, kw["threads"]
     def match(self, img0, img1, angle=None):
         """gray uint8 images -> (matched points in img0, in img1, info)."""
         f = _module(self.a.backend).match_pair
         img0, img1 = np.ascontiguousarray(img0), np.ascontiguousarray(img1)
-        f0, f1, i, j, r, ang, share, maps = f(self.a.e, self.b.e, img0, img1, self.pool, self.ratio, self.votes, angle, self.consistent or self.views)
+        f0, f1, i, j, r, ang, share, maps = f(self.a.e, self.b.e, img0, img1, self.pool, self.ratio, self.votes, angle, self.consistent or self.views or self.grow)
         out, passes = (f0[0][i, :2], f1[0][j, :2], r), 0
         if self.views:
             from .views import extend
 
             out, passes = extend(self.a, img0, img1, f0, f1, out, maps, ang, self.threads)
-        return out[0], out[1], dict(rotation_deg=float(np.degrees(ang)), vote_share=float(share), ratios=out[2], n_keypoints=(len(f0[0]), len(f1[0])), view_passes=passes)
+        x, y, n = out[0], out[1], len(out[0])
+        if self.grow:
+            from . import grow
+
+            e = grow.pyramids(self.a, self.b, img0, img1, used=passes > 0)
+            x, y = grow.extend(*e, f0[0], f1[0], x, y, out[2], img0.shape[::-1], img1.shape[::-1], self.threads, None if self.grow is True else int(self.grow))
+        ratios, grown = np.concatenate([out[2], np.ones(len(x) - n, np.float32)]), np.arange(len(x)) >= n
+        return x, y, dict(rotation_deg=float(np.degrees(ang)), vote_share=float(share), ratios=ratios, n_keypoints=(len(f0[0]), len(f1[0])), view_passes=passes, grown=grown)

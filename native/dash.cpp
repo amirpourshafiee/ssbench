@@ -48,12 +48,12 @@ static void blur(const Level& s, Level& d, float sigma, int threads) {
 }
 
 void Extractor::build_pyramid(const uint8_t* img, int w, int h, int stride) {
+  w_ = w; h_ = h;
   int noct = 1; while (noct < 8 && std::min(w, h) >> noct >= 16) noct++;
   if (prm.upsample) noct++;
   pyr_.resize(noct);
   for (int o = 0; o < noct; o++) pyr_[o].resize(octave_levels(o) + 2);
-  static thread_local Level base;
-  base.resize(w, h);
+  Level& base = raw_; base.resize(w, h);
   const __m256 sc = _mm256_set1_ps(1.f / 255.f);
   for (int y = 0; y < h; y++) {
     const uint8_t* s = img + (size_t)y * stride; float* d = base.row(y); int x = 0;
@@ -223,15 +223,17 @@ std::vector<KeyPoint> Extractor::detect(const uint8_t* img, int w, int h, int st
   return kps;
 }
 
+const Level& Extractor::level(float blur, float& step) const {
+  const int S = prm.intervals; const float up = prm.upsample ? 2.f : 1.f; blur *= up;
+  const int li = (int)std::lround(S * std::log2(std::max(blur, prm.sigma0) / prm.sigma0));
+  const int o = li < prm.extra + S ? 0 : std::min((li - prm.extra) / S, (int)pyr_.size() - 1);
+  step = (1 << o) / up; return pyr_[o][std::min(o ? li - prm.extra - o * S : li, (int)pyr_[o].size() - 1)];
+}
+
 // n x n bilinear samples centred on (x,y), spacing in original pixels, rotated by (c,s).
 // Reads the pyramid level whose blur is closest to `blur`, so wide supports read coarse octaves.
 void Extractor::sample(float x, float y, float spc, float blr, float c, float s, int n, float* out) const {
-  const int S = prm.intervals;
-  if (prm.upsample) { x *= 2; y *= 2; spc *= 2; blr *= 2; }
-  int li = (int)std::lround(S * std::log2(std::max(blr, prm.sigma0) / prm.sigma0));
-  int o = li < prm.extra + S ? 0 : std::min((li - prm.extra) / S, (int)pyr_.size() - 1);
-  int i = std::min(o ? li - prm.extra - o * S : li, (int)pyr_[o].size() - 1);
-  const Level& L = pyr_[o][i]; const float inv = 1.f / (1 << o);
+  float step; const Level& L = level(blr, step); const float inv = 1.f / step;
   x *= inv; y *= inv; spc *= inv;
   const float h = .5f * (n - 1), ux = c * spc, uy = s * spc, x0 = x - h * ux + h * uy, y0 = y - h * uy - h * ux;
   const __m256 idx = _mm256_setr_ps(0, 1, 2, 3, 4, 5, 6, 7), mx = _mm256_set1_ps((float)L.w - 1.001f), my = _mm256_set1_ps((float)L.h - 1.001f), z = _mm256_setzero_ps();

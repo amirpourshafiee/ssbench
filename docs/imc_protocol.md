@@ -32,3 +32,29 @@ The test sets are scored once. Whatever comes out goes into `experiments.md`.
 - 2026-12-24, 18:05, **after** the test sets were scored. Second look: viewpoint correction (`DashPairMatcher(views=True)`, round fourteen) was built in parallel, with settings fixed on MegaDepth scenes and without
   sight of these photos. It is scored here once with those settings, at the image size and threshold already chosen for plain DASH (1600 px and 2.5 px; PragueParks 1024 px and 4 px), next to plain DASH and to DASH with twice the
   keypoints. Main question: viewpoint correction minus plain DASH on PhotoTourism, AUC@5. It counts as a gain if the 95% interval over pairs lies above 0. Because the other results were known, it is weaker evidence than the first look.
+
+## Third look: saddle points and match growing (committed on 2026-12-25, before any of these scores existed)
+
+**What is tested.** Two options of `DashPairMatcher`, described in round sixteen of `experiments.md`: `saddles=True` fills the keypoint budget with saddle points where a photo has too few blobs, and `grow=True` lines up patches
+to make matches more exact and to find up to 2000 more keypoints per photo. Nothing is learned from data. Code and settings are those of the commit that adds this section.
+
+**What the settings were chosen on.** Eight MegaDepth scenes outside every benchmark, six TUM RGB-D indoor sequences, and the challenge's validation photos. At benchmark size (1600 px) the tuning pairs gave:
+twice the keypoints +4.6 over plain DASH, and growing +2.0 [+0.2, +3.6] on top of that. Saddle points added nothing there, because blobs already filled the budget.
+
+**Data.** PhotoTourism test (main set), PragueParks test, and all 1500 pairs each of MegaDepth-1500 and ScanNet-1500.
+
+**Methods**, next to the stored results of plain DASH, twice the keypoints and viewpoint correction for the same pairs and match orders (24 stored scores per set were run again first, and came out the same):
+
+1. growing at the usual budget (8192 keypoints; ScanNet 4096)
+2. twice the keypoints with saddle points
+3. twice the keypoints with saddle points and growing: **the main method**
+4. the same with viewpoint correction, for the best accuracy DASH can reach on a CPU
+
+Photo sizes, pose estimators and thresholds are those of plain DASH in rounds fourteen and fifteen: PoseLib at 2.5 px (MegaDepth and PhotoTourism), 4.5 px (ScanNet) and 4 px (PragueParks); on MegaDepth also MAGSAC++ at 0.25 px.
+On the tuning and validation photos other thresholds moved the main method by about 1 point at most.
+
+**What counts.** Main question: method 3 minus twice the keypoints, AUC@5, on PhotoTourism. Both use the same keypoint budget, so the difference is what the two options add. It is a *gain* if the 95% interval over pairs lies above 0, a *loss* if it
+lies below, otherwise *undecided*. The same rule is applied to each other set on its own. On MegaDepth a gain has to hold under both estimators. Intervals over whole scenes are reported too.
+Secondary: method 1 minus plain DASH; method 2 minus twice the keypoints; methods 3 and 4 minus ALIKED + LightGlue and XFeat + LighterGlue as stored.
+
+**How much weight it carries.** This is the third use of the challenge's photos, and MegaDepth-1500 and ScanNet-1500 were used in many rounds. None of them informed these two options, but their results for plain DASH were known. The sets are scored once.
