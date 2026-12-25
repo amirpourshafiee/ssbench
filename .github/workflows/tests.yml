@@ -25,7 +25,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then pip install "torch==2.15.0" --index-url https://download.pytorch.org/whl/cpu; else pip install "torch==2.15.0"; fi
       - name: Install the rest
-        run: pip install opencv-python-headless==5.0.0.93 kornia==0.9.2 numpy==2.5.3 scikit-image pillow pytest scipy matplotlib pybind11 OpenEXR h5py
+        run: pip install opencv-python-headless==5.0.0.93 kornia==0.9.2 numpy==2.5.3 scikit-image pillow pytest scipy matplotlib pybind11 OpenEXR h5py pycolmap
       - name: Install PoseLib (no wheel for Linux ARM; its test is skipped there)
         if: matrix.name != 'linux-arm'
         run: pip install poselib==2.0.5
