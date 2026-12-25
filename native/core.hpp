@@ -1,14 +1,20 @@
 // Native versions of the numeric loops in ssbench. Each has a Python twin that the tests compare it with.
 #pragma once
 #include <cstdint>
+#include <string>
 #include <vector>
 namespace core {
 // Nearest and second nearest rows of B for each row of A, and nearest row of A for each row of B, by squared Euclidean distance.
 // norm2 > 0: every vector is taken to have that squared norm. Ties go to the lower index.
 struct NN { std::vector<int> ab, ba; std::vector<float> d1, d2; };
 void nearest(const float* A, int na, const float* B, int nb, int dim, float norm2, int threads, NN& out);
+// The same result for 8-bit vectors, with the processor's 8-bit dot products where it has them (match_i8.cpp).
+void nearest(const int8_t* A, int na, const int8_t* B, int nb, int dim, float norm2, int threads, NN& out);
+// Kernels this processor can run, fastest first ("float" is always last); the one in use; and a way to pick another, for tests and timing.
+std::vector<std::string> match_kernels(); std::string match_kernel(); bool use_match_kernel(const std::string& name);
 // Mutual nearest neighbours that pass d1 < ratio * d2. kind arrays (or null) restrict matches to equal kinds.
-void match_ratio(const float* A, const int* ka, int na, const float* B, const int* kb, int nb, int dim, float norm2, float ratio, bool mutual, int threads,
+template <class T>
+void match_ratio(const T* A, const int* ka, int na, const T* B, const int* kb, int nb, int dim, float norm2, float ratio, bool mutual, int threads,
                  std::vector<int>& ia, std::vector<int>& ib, std::vector<float>& r);
 void nearest_2d(const double* a, int na, const double* b, int nb, int threads, int* ab, int* ba, double* dist);
 void anms_radius(const float* p, const float* s, int n, float robust, int threads, float* radius);  // points sorted by falling score
@@ -25,7 +31,8 @@ struct LocalMap { float p[2], q[2], A[4], confidence; };
 // confidence[i] > 0 marks the matches that are kept. Returns false when no seed had enough support.
 bool adalam(const float* p0, const float* p1, int n0, const int* nn, const float* ratio, const uint8_t* mutual, const float* s0, const float* s1, const float* a0, const float* a1,
             float area0, float area1, const AdalamParams& q, int threads, float* confidence, std::vector<LocalMap>* maps = nullptr);
-void nearest_by_kind(const float* A, const int* ka, int na, const float* B, const int* kb, int nb, int dim, float norm2, int threads, std::vector<int>& nn, std::vector<float>& ratio, std::vector<uint8_t>& mutual);
+template <class T>
+void nearest_by_kind(const T* A, const int* ka, int na, const T* B, const int* kb, int nb, int dim, float norm2, int threads, std::vector<int>& nn, std::vector<float>& ratio, std::vector<uint8_t>& mutual);
 // Dominant in-plane rotation (radians) among angle differences, and the share of votes within 15 degrees of it.
 void vote_rotation(const float* d, int n, float& angle, float& support);
 }  // namespace core
