@@ -16,8 +16,8 @@ import cv2
 import numpy as np
 import torch
 
-from ssbench.dash import MODEL_3D, DashPairMatcher
-from ssbench.dash.gpu import pick_device
+from dashcv import MODEL_3D, DashPairMatcher
+from dashcv.gpu import pick_device
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--photos")

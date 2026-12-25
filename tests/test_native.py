@@ -7,8 +7,9 @@ import cv2
 import numpy as np
 import pytest
 
-from ssbench import analysis, dash_train, detector, geometry, matching, metrics, native, refine
-from ssbench.dash import DASH, MODEL_3D, DashPairMatcher, pure
+from dashcv import native
+from ssbench import analysis, dash_train, detector, geometry, matching, metrics, refine
+from dashcv import DASH, MODEL_3D, DashPairMatcher, pure
 
 needs_core = pytest.mark.skipif(native.core is None, reason="C++ extension not built (scripts/build_native.sh)")
 rng = lambda s=0: np.random.default_rng(s)
@@ -181,10 +182,10 @@ def test_thread_count_does_not_change_the_pair_result():
 
 
 def test_everything_works_without_the_extension():
-    code = ("import numpy as np; from ssbench import native, matching, metrics; from ssbench.dash import DASH; assert native.core is None;"
+    code = ("import numpy as np; from ssbench import matching, metrics; from dashcv import DASH, native; assert native.core is None;"
             "im = (np.random.default_rng(0).random((200, 200)) * 255).astype(np.uint8); d = DASH(50); assert d.backend == 'python' and len(d.detect_and_compute(im)[0]) == 50;"
             "a = np.eye(4, 8, dtype=np.float32); assert len(matching.match_ratio_mnn(a, a)) == 4; metrics.bootstrap_auc([1., 2.], n_boot=5)")
-    env = dict(os.environ, SSBENCH_NATIVE="0", PYTHONPATH=os.pathsep.join(sys.path))
+    env = dict(os.environ, DASHCV_NATIVE="0", PYTHONPATH=os.pathsep.join(sys.path))
     subprocess.run([sys.executable, "-c", code], check=True, env=env, timeout=120)
 
 

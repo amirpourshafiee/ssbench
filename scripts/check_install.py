@@ -1,21 +1,18 @@
-"""Checks an installed copy: python scripts/check_install.py [--python-only]. Run it outside the repository's src folder; needs nothing but the package."""
-import importlib.util
+"""Checks an installed copy of dashcv: python scripts/check_install.py [--python-only]. It needs nothing but the package and NumPy."""
 import sys
 from pathlib import Path
 
 import numpy as np
 
-import ssbench
-from ssbench import native
-from ssbench.dash import DASH, MODEL_3D, DashPairMatcher, match
-
-HAS_CV = importlib.util.find_spec("cv2") is not None
+import dashcv
+from dashcv import DASH, MODEL_3D, DashPairMatcher, match, native
 
 
-def photo(seed=0, h=420, w=560):
-    """Soft discs of many sizes, drawn with NumPy."""
+def photo(seed=0, h=420, w=560, squeeze=1):
+    """Soft discs of many sizes. squeeze > 1 shows the same scene compressed sideways, as if seen from the side."""
     r, im = np.random.default_rng(seed), np.full((h, w), 110.0)
     y, x = np.mgrid[:h, :w]
+    x = x * squeeze
     for _ in range(400):
         cx, cy, s, g = r.uniform(0, w), r.uniform(0, h), r.uniform(3, 18), r.uniform(-90, 90)
         im += g * np.exp(-(((x - cx) ** 2 + (y - cy) ** 2) / (2 * s * s)))
@@ -30,24 +27,26 @@ def check(**kw):
     return len(p)
 
 
-where = Path(ssbench.__file__).resolve()
+def check_views(**kw):
+    """Viewpoint correction has to add matches between a photo and the same scene compressed by 2."""
+    a, b = photo(), photo(squeeze=2)[:, :280].copy()
+    n = [DashPairMatcher(1000, threads=2, consistent=True, views=v, **kw).match(a, b, angle=0.0)[:2] for v in (False, True)]
+    p, q = n[1]
+    good = np.linalg.norm(p / [2, 1] - q, axis=1) < 5  # the discs are large and soft, so some are placed loosely
+    assert len(p) > len(n[0][0]) and good.mean() > 0.9, (len(n[0][0]), len(p), good.mean())
+    return len(p)
+
+
+where = Path(dashcv.__file__).resolve()
 assert "site-packages" in where.parts, f"this is not an installed copy: {where}"
 if "--python-only" in sys.argv:
-    assert native.core is None and HAS_CV
+    assert native.core is None
 else:
     assert native.core is not None, "the C++ core is missing"
-    print("C++ core", native.core.match_kernels(), check(), check(consistent=True))
-    check(model=MODEL_3D, pool=3)
-    f = DASH(500).detect_and_compute(photo())
-    assert len(match(f[2], f[2], f[1], f[1])[0]) > 100
-if HAS_CV:
-    print("Python version", check(backend="python"), check(backend="python", model=MODEL_3D, pool=3), "viewpoint correction", check(views=True))
-else:
-    try:
-        check(backend="python")
-    except ImportError as e:
-        assert "opencv" in str(e)
-    else:
-        raise AssertionError("the Python version ran without OpenCV")
-assert "torch" not in sys.modules
-print("ok", ssbench.__version__, sys.version.split()[0], "NumPy", np.__version__, "OpenCV" if HAS_CV else "no OpenCV")
+    print("C++ core", native.core.match_kernels(), check(), check(consistent=True), check(model=MODEL_3D, pool=3), "viewpoint correction", check_views())
+print("Python version", check(backend="python"), check(backend="python", model=MODEL_3D, pool=3), "viewpoint correction", check_views(backend="python"))
+f = DASH(500).detect_and_compute(photo())
+assert len(match(f[2], f[2], f[1], f[1])[0]) > 100
+extra = {"cv2", "torch", "scipy"} & set(sys.modules)
+assert not extra, extra
+print("ok", dashcv.__version__, sys.version.split()[0], "NumPy", np.__version__)

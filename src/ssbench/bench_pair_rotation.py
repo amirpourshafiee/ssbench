@@ -44,7 +44,7 @@ def run_chunk(a):
     root, side, seed, names, items = a
     import torch
 
-    from .dash import DEFAULT_MODEL, MODEL_3D, DashPairMatcher
+    from dashcv import DEFAULT_MODEL, MODEL_3D, DashPairMatcher
     from .features import load_image
     from .matching import match_kinds
     from .rotation_tta import rotate_image, to_original_frame

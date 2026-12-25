@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .native import core, threads
+from dashcv.native import core, threads
 
 _trapezoid = getattr(np, "trapezoid", None) or getattr(np, "trapz")
 

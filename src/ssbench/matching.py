@@ -6,8 +6,8 @@ import numpy as np
 import torch
 
 from .features import Features
-from .kinds import match_kinds, match_kinds_py  # noqa: F401  (kept here for existing callers)
-from .native import core, threads
+from dashcv.kinds import match_kinds, match_kinds_py  # noqa: F401  (kept here for existing callers)
+from dashcv.native import core, threads
 
 
 def match_ratio_mnn(desc0: np.ndarray, desc1: np.ndarray, ratio: float = 0.8, mutual: bool = True) -> np.ndarray:

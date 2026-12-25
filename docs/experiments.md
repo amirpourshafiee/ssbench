@@ -580,7 +580,7 @@ Reports: `results/rot_md_dev_refine_report.md` and `results/rot_md_fresh_refine_
 
 ## Round seven: DASH, a fast CPU feature, against the learned stack
 
-DASH (`src/ssbench/dash`, C++ in `native/dash`, design notes in [`dash_design.md`](dash_design.md)) replaces SIFT's detector and descriptor without a network:
+DASH (`src/dashcv`, C++ in `native/dash`, design notes in [`dash_design.md`](dash_design.md)) replaces SIFT's detector and descriptor without a network:
 det-Hessian blobs on an aliasing-safe pyramid, gradient histograms at three support sizes, and one learned 128 x 384 projection.
 Two extractors were added: `dash`, and `dash_rootsift` (DASH keypoints with RootSIFT descriptors), which works with the LightGlue weights trained for SIFT.
 
@@ -676,7 +676,7 @@ All 1500 MegaDepth pairs, second photo turned by a random angle, mean over 3 mat
 - The turn is a pure in-plane rotation of one photo. ALIKED was not run on these 1500 turned pairs. MegaDepth-1500 informed earlier DASH choices. Report: `results/pair_rotation_report.md`.
 
 **C++ core** (`native/`, `src/ssbench/_native`). Profiling chose what to port. Pose estimation was already C++ in OpenCV and the networks already run in PyTorch, so they were left alone.
-Every ported function keeps its Python version, used when the extension is not built or `SSBENCH_NATIVE=0`, and tests hold the two together. DASH itself now has a NumPy version (`dash/pure.py`).
+Every ported function keeps its Python version, used when the extension is not built or `DASHCV_NATIVE=0`, and tests hold the two together. DASH itself now has a NumPy version (`dash/pure.py`).
 2 CPU cores:
 
 | | Python | C++ | |
@@ -696,7 +696,7 @@ All 286 tests pass on GitHub's Linux x86, Linux ARM and Apple silicon machines w
 ## Round ten: a local consistency filter (AdaLAM)
 
 The ratio test judges each match alone. AdaLAM (Cavalli et al., ECCV 2020) asks whether the matches around a confident one follow one local affine map, so good matches with a poor ratio survive.
-It has no learned weights. `src/ssbench/adalam.py`, C++ and NumPy versions; on 50 real pairs both kept exactly the matches that kornia's version keeps, and C++ was 4 to 5 times faster than kornia.
+It has no learned weights. `src/dashcv/adalam.py`, C++ and NumPy versions; on 50 real pairs both kept exactly the matches that kornia's version keeps, and C++ was 4 to 5 times faster than kornia.
 
 **Choices.** 200 pairs of scene 0015, 8 variants. No setting beat the published ones by more than noise, so they are kept. Requiring kept matches to be mutual was best or close to best for every feature, so all features use that.
 The ratio threshold per feature also comes from these pairs. Everything below is a mean over 3 match orders.
@@ -984,9 +984,16 @@ Mean time per pair, MegaDepth-1500 pairs, 8192 upright keypoints, AdaLAM. Intel:
 
 `tests/test_match_i8.py` checks equality with the float matcher for every kernel the processor has. `core.match_kernels()` lists the kernels, `core.use_match_kernel(name)` picks one.
 
+## DASH without OpenCV
+
+DASH is now a package of its own, `dashcv`, and needs only NumPy. It used OpenCV for four small operations (blur, neighbourhood maximum, filter, warp), which are now in `src/dashcv/filters.py`
+and `native/filters.cpp`. Only viewpoint correction and the Python version used them, so results of the plain C++ version cannot change.
+Viewpoint correction on every fourth ETH3D test pair (366), AUC@5 at 1 px: 87.51 without OpenCV, 87.48 with it, difference 0.03 [-0.18, 0.34]. The squeezed photos differ by at most one gray level.
+Median time per pair 0.67 against 0.69 s (2 threads). The scores above were made with OpenCV 5.0 and stand. Paths and names in older rounds were updated: `ssbench.dash` is now `dashcv`.
+
 ## DASH on a GPU
 
-`src/ssbench/dash/gpu.py` runs the whole pair matcher on a graphics processor through PyTorch: pyramid, detector, orientations, 8-bit descriptors, learned scorer, rotation vote, matching, AdaLAM and
+`src/dashcv/gpu.py` runs the whole pair matcher on a graphics processor through PyTorch: pyramid, detector, orientations, 8-bit descriptors, learned scorer, rotation vote, matching, AdaLAM and
 viewpoint correction. Use `DashPairMatcher(backend="gpu")`; `device="cuda:1"` and so on picks a device. It is never chosen by itself, and it raises an error when there is no GPU.
 
 **It gives the same accuracy as the C++ version and is 2.6 to 5 times faster on the three NVIDIA GPUs tried, but at most slightly faster on an Apple M1.** Milliseconds per pair, median over 20 MegaDepth-1500 pairs,
@@ -1136,7 +1143,7 @@ PYTHONPATH=src python -m ssbench.bench_rotated synth --extractors sift dash --ca
 PYTHONPATH=src python -m ssbench.bench_synth --per-source 6 --extractors sift dash --out results/synth_dash.json
 PYTHONPATH=src python scripts/time_dash.py --root <dir>
 # round eight: upright, larger budget, 3D-trained projection and scorer. Same flags as round seven, with --ransac-for none
-PYTHONPATH=src python -m ssbench.dash_train extract --scenes <posed scenes> --out <data> && PYTHONPATH=src python -m ssbench.dash_train fit --data <data> --out src/ssbench/dash/model_3d.npz
+PYTHONPATH=src python -m ssbench.dash_train extract --scenes <posed scenes> --out <data> && PYTHONPATH=src python -m ssbench.dash_train fit --data <data> --out src/dashcv/model_3d.npz
 # --max-kpts 2048 --configs dash_upright+ratio0.8 dash3d+ratio0.8 aliked+ratio0.8 ... --out results/md1500_upright_2048.json (and ratio0.9); --max-kpts 8192 --out results/md1500_budget_8192.json
 # ScanNet-1500: --root <scannet1500> --max-side 640 --max-kpts 2048 --out results/scannet1500_640_dash.json
 PYTHONPATH=src python scripts/report_dash3d.py --root <dir> && PYTHONPATH=src python scripts/time_dash3d.py --root <dir>
@@ -1147,10 +1154,10 @@ PYTHONPATH=src python scripts/time_native.py --root <dir>
 PYTHONPATH=src python -m ssbench.bench_adalam --root <dir> --cache work/feat_cache --scene 0022 --out results/adalam_md0022.json --variants "ratio 0.8" "ratio 0.9" "adalam" "adalam mutual" --configs dash_upright_1600_8192 aliked_1600_2048 dash3d_1600_2048 dash3d_1600_8192 aliked_low_1600_8192 rootsift_1600_2048
 PYTHONPATH=src python scripts/report_adalam.py results/adalam_md1500.json results/adalam_md0022.json results/adalam_scannet.json > results/adalam_report.md
 # round eleven: LightGlue on DASH
-PYTHONPATH=src python -m ssbench.lg_train warm --scenes <posed scenes> --out src/ssbench/dash/lightglue_warm.npz
+PYTHONPATH=src python -m ssbench.lg_train warm --scenes <posed scenes> --out src/ssbench/lightglue_warm.npz
 PYTHONPATH=src python -m ssbench.lg_train extract --scenes <posed scenes> --out <data> --pairs 150
-PYTHONPATH=src python -m ssbench.lg_train train --data <data> --warm src/ssbench/dash/lightglue_warm.npz --out work/lg_pilot.pt --steps 450 --batch 4 --kpts 1024 --lr 5e-5 --warmup 50 --workers 0 --val-every 150 --val-pairs 60 --last-layer-only   # started with --steps 900, cut to 450 at step 150
-PYTHONPATH=src python -m ssbench.bench_lightglue_dash --root <dir> --cache work/feat_cache --warm src/ssbench/dash/lightglue_warm.npz --weights work/lg_pilot.npz --step 5 --stock --out results/lightglue_dash_pilot.json
+PYTHONPATH=src python -m ssbench.lg_train train --data <data> --warm src/ssbench/lightglue_warm.npz --out work/lg_pilot.pt --steps 450 --batch 4 --kpts 1024 --lr 5e-5 --warmup 50 --workers 0 --val-every 150 --val-pairs 60 --last-layer-only   # started with --steps 900, cut to 450 at step 150
+PYTHONPATH=src python -m ssbench.bench_lightglue_dash --root <dir> --cache work/feat_cache --warm src/ssbench/lightglue_warm.npz --weights work/lg_pilot.npz --step 5 --stock --out results/lightglue_dash_pilot.json
 # round twelve: full training (needs a Modal account), then the full tests; ScanNet: --root <scannet1500> --cache <its cache> --res 640
 modal run --detach scripts/modal_lightglue.py && modal volume get ssbench-lightglue ckpt.npz work/lg_gpu_best.npz
 PYTHONPATH=src python -m ssbench.bench_lightglue_dash --root <dir> --cache work/feat_cache --weights work/lg_gpu_best.npz --name "dash3d+lightglue gpu best" --stock --skip rootsift --out results/lightglue_dash_md1500.json

@@ -3,7 +3,7 @@ requires = ["setuptools>=77", "pybind11>=2.13"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ssbench"
+name = "dashcv"
 description = "DASH: a fast local image feature and matcher that needs no neural network (C++ with a Python fallback, optional GPU)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,23 +17,21 @@ dependencies = ["numpy>=1.23"]
 dynamic = ["version"]
 
 [project.optional-dependencies]
-# OpenCV is left to the user: see src/ssbench/cv.py
-opencv = ["opencv-python-headless"]
 gpu = ["torch"]
 
 [project.urls]
-Source = "https://github.com/amirpourshafiee/ssbench"
+Source = "https://github.com/amirpourshafiee/dashcv"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-packages = ["ssbench", "ssbench.dash"]
+packages = ["dashcv"]
 include-package-data = false
 
 [tool.setuptools.dynamic]
-version = {attr = "ssbench.__version__"}
+version = {attr = "dashcv.__version__"}
 
 [tool.setuptools.package-data]
-"ssbench.dash" = ["model.npz", "model_3d.npz", "dash.metal"]
+dashcv = ["model.npz", "model_3d.npz", "dash.metal"]
 
 [tool.cibuildwheel]
 build = ["cp310-*", "cp311-*", "cp312-*", "cp313-*", "cp314-*"]
@@ -41,8 +39,8 @@ skip = ["*-musllinux_*"]
 archs = ["native"]
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
-# first with NumPy alone, then with OpenCV; never with PyTorch
-test-command = "python {project}/scripts/check_install.py && pip install -q opencv-python-headless && python {project}/scripts/check_install.py"
+# in a clean environment, so with NumPy alone
+test-command = "python {project}/scripts/check_install.py"
 
 [tool.cibuildwheel.macos]
 environment = {MACOSX_DEPLOYMENT_TARGET = "11.0"}

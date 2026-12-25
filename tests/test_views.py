@@ -1,11 +1,11 @@
-"""Viewpoint correction (ssbench/dash/views.py) and the local maps it starts from."""
+"""Viewpoint correction (dashcv/views.py) and the local maps it starts from."""
 import cv2
 import numpy as np
 import pytest
 
-from ssbench import adalam, native
-from ssbench.dash import DashPairMatcher
-from ssbench.dash import views as V
+from dashcv import adalam, native
+from dashcv import DashPairMatcher
+from dashcv import views as V
 
 
 def texture(h=420, w=560, seed=0):

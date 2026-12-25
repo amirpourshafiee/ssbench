@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ssbench import kinds, native
+from dashcv import kinds, native
 
 ROOT = Path(__file__).parents[1]
 
@@ -23,31 +23,23 @@ import sys, numpy as np
 y, x = np.mgrid[:200, :260]; r = np.random.default_rng(0); im = np.full((200, 260), 110.)
 for _ in range(120): im += r.uniform(-90, 90) * np.exp(-((x - r.uniform(0, 260))**2 + (y - r.uniform(0, 200))**2) / (2 * r.uniform(3, 9)**2))
 im = im.clip(0, 255).astype(np.uint8)
-from ssbench.dash import DASH, DashPairMatcher, match
+from dashcv import DASH, DashPairMatcher, match
 """
 NEEDS = SCENE + """
-assert len(DashPairMatcher(300, consistent=True).match(im, im, angle=0.)[0]) > 30
-from ssbench.dash import MODEL_3D
-assert len(DashPairMatcher(300, model=MODEL_3D, pool=3).match(im, im, angle=0.)[0]) > 30  # with the keypoint scorer
+from dashcv import MODEL_3D
+a, b = im, im[:, ::2].copy()  # compressed sideways, so that viewpoint correction has work to do
+for kw in (dict(), dict(consistent=True), dict(model=MODEL_3D, pool=3), dict(views=True), dict(backend='python', views=True)):
+    assert len(DashPairMatcher(300, **kw).match(im, im, angle=0.)[0]) > 30
+    DashPairMatcher(300, **kw).match(a, b)
 f = DASH(300).detect_and_compute(im); assert len(match(f[2], f[2], f[1], f[1])[0]) > 30
+left = {k.split('.')[0] for k, v in sys.modules.items() if v is not None}
+assert not left & {'cv2', 'torch', 'scipy', 'ssbench'}, left
 """
 
 
 @pytest.mark.parametrize("use_core", ["0", "1"])
-def test_dash_runs_without_pytorch_and_scipy(use_core):
-    r = run("import sys; sys.modules['torch'] = sys.modules['scipy'] = sys.modules['scipy.spatial'] = None\n" + NEEDS, SSBENCH_NATIVE=use_core)
-    assert r.returncode == 0, r.stderr
-
-
-@pytest.mark.skipif(native.core is None, reason="C++ extension not built")
-def test_the_core_needs_no_opencv_and_the_rest_says_what_to_install():
-    r = run("import sys; sys.modules['cv2'] = None\n" + NEEDS + """
-for kw in (dict(backend='python'), dict(views=True)):
-    turned = im[:, ::2].copy()  # compressed sideways, so that viewpoint correction has work to do
-    try: DashPairMatcher(300, **kw).match(im, turned, angle=0.)
-    except ImportError as e: assert 'pip install opencv' in str(e)
-    else: assert 'views' in kw  # it may find nothing to correct
-""")
+def test_dash_needs_nothing_but_numpy(use_core):
+    r = run("import sys\nfor m in ('cv2', 'torch', 'scipy', 'scipy.spatial', 'ssbench'): sys.modules[m] = None\n" + NEEDS, DASHCV_NATIVE=use_core)
     assert r.returncode == 0, r.stderr
 
 
@@ -64,12 +56,9 @@ def test_unknown_processors_are_trusted(tmp_path):
     assert native.runs_here(tmp_path / "arm")
 
 
-def test_the_installed_modules_import_nothing_that_is_left_out():
-    keep = set(re.findall(r'"(\w+)"', re.search(r"KEEP = \{(.*?)\}", (ROOT / "setup.py").read_text()).group(1)))
-    files = [ROOT / f"src/ssbench/{m}.py" for m in keep]
-    used = {m for f in files for m in re.findall(r"^\s*from \.(\w+) import", f.read_text(), re.M)}
-    used |= {m for f in (ROOT / "src/ssbench/dash").glob("*.py") for m in re.findall(r"^\s*from \.\.(\w+) import", f.read_text(), re.M)}
-    assert used and used <= keep
+def test_the_package_never_imports_the_benchmark():
+    for f in (ROOT / "src/dashcv").glob("*.py"):
+        assert not re.search(r"^\s*(from|import) (ssbench|cv2)\b", f.read_text(), re.M), f.name
 
 
 def test_every_source_file_is_compiled():

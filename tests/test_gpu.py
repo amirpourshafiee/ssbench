@@ -14,10 +14,10 @@ from test_match_i8 import related
 from test_native import scene
 from test_views import axis_squeeze, correct, planar_matches, texture, tilted
 
-from ssbench import adalam, native
-from ssbench.dash import DASH, MODEL_3D, DashPairMatcher, gpu
-from ssbench.dash import kernels as K
-from ssbench.dash import views as V
+from dashcv import adalam, native
+from dashcv import DASH, MODEL_3D, DashPairMatcher, gpu
+from dashcv import kernels as K
+from dashcv import views as V
 
 DEVICES = ["cpu", "metal kernels"] + ["cuda", "cuda, plain"] * torch.cuda.is_available() + ["mps", "mps, plain"] * torch.backends.mps.is_available()
 pytestmark = [pytest.mark.skipif(native.core is None, reason="C++ extension not built"), pytest.mark.parametrize("dev", DEVICES, indirect=True)]
@@ -186,7 +186,7 @@ def test_too_many_keypoints_are_reported(dev, monkeypatch):
 
 
 def test_radial_cells_use_plain_pytorch(dev):
-    from ssbench.dash.layout import LAYOUTS
+    from dashcv.layout import LAYOUTS
 
     pool, cart = LAYOUTS["both"]
     model = dict(support=[8.0, 18.0], pool=pool, cart=cart, mag_power=0.5)
@@ -317,7 +317,7 @@ def test_kernels_run_on_a_gpu(dev, request):
 
 def test_kernels_compile_for_nvidia(dev):
     """NVRTC compiles without a GPU, so this runs wherever it is installed (pip install nvidia-cuda-nvrtc)."""
-    from ssbench.dash import cuda
+    from dashcv import cuda
 
     try:
         cuda._nvrtc()

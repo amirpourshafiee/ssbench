@@ -14,7 +14,7 @@ import numpy as np
 
 from ssbench.bench_pair_rotation import difference, mean_auc
 from ssbench.bench_xfeat import poselib_error
-from ssbench.dash import DashPairMatcher
+from dashcv import DashPairMatcher
 from ssbench.data import find_pairs_file, load_pairs, scale_intrinsics, subsample
 from ssbench.features import load_image
 

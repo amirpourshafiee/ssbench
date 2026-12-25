@@ -17,7 +17,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .kinds import context, context_py  # noqa: F401
+from dashcv.kinds import context, context_py  # noqa: F401
 
 VAL_SCENES = 8  # the last scenes of the list never train anything; they choose settings
 
@@ -123,7 +123,7 @@ def label_pair(ext, a, b, pool):
 
 def _extract_scene(a):
     folder, out, n_pairs, pool, seed = a
-    from .dash import DASH, DEFAULT_MODEL
+    from dashcv import DASH, DEFAULT_MODEL
 
     f = Path(out) / f"{Path(folder).name}.npz"
     if f.exists():

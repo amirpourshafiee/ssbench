@@ -71,6 +71,11 @@ PYBIND11_MODULE(_native, m) {
     for (ssize_t i = 0; i < n; i++) if (nn.data()[i] >= p1.shape(0)) throw std::out_of_range("match index"); auto opt = [](py::object o, ssize_t k) { if (o.is_none()) return F(0); F f = o.cast<F>(); if (f.size() != k) throw std::invalid_argument("one value per keypoint"); return f; };
     F x = opt(s0, n), y = opt(s1, p1.shape(0)), u = opt(a0, n), v = opt(a1, p1.shape(0)); F c(n); auto d = [](F& f) { return f.size() ? f.data() : nullptr; };
     std::vector<core::LocalMap> maps; bool ok = core::adalam(p0.data(), p1.data(), n, nn.data(), r.data(), (const uint8_t*)mu.data(), d(x), d(y), d(u), d(v), A0, A1, q, th, c.mutable_data(), &maps); return py::make_tuple(ok, c, outm(maps)); });
+  using P8 = py::array_t<uint8_t, py::array::c_style | py::array::forcecast>;
+  m.def("sum_taps", [](P8 a, I_ dx, I_ dy, F k, int th) { if (a.ndim() != 2 || !a.size() || !dx.size() || dx.size() != dy.size() || dx.size() != k.size()) throw std::invalid_argument("needs a gray photo and one weight per shift");
+    P8 o({a.shape(0), a.shape(1)}); core::sum_taps(a.data(), a.shape(1), a.shape(0), dx.data(), dy.data(), k.data(), dx.size(), th, o.mutable_data()); return o; });
+  m.def("warp", [](P8 a, D_ M, int w, int h, int th) { if (a.ndim() != 2 || !a.size() || M.size() != 6 || w < 1 || h < 1) throw std::invalid_argument("needs a gray photo, a 2 x 3 matrix and a size");
+    P8 o({(ssize_t)h, (ssize_t)w}); core::warp(a.data(), a.shape(1), a.shape(0), M.data(), w, h, th, o.mutable_data()); return o; });
   m.def("vote_rotation", [](F d) { float a, s; core::vote_rotation(d.data(), d.size(), a, s); return py::make_tuple(a, s); });
   using U8 = py::array_t<uint8_t, py::array::c_style | py::array::forcecast>;
   m.def("match_pair", [](Extractor& x, Extractor& y, U8 a, U8 b, int pool, float ratio, int votes, py::object angle, bool consistent) { chk(a); chk(b); if (&x == &y) throw std::invalid_argument("needs two extractors"); if (!x.mdl.out_dim || !y.mdl.out_dim || (pool > 0 && (!x.mdl.s_hidden || !y.mdl.s_hidden || x.prm.max_keypoints < 1))) throw std::runtime_error("model is missing a part this mode needs");

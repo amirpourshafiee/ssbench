@@ -1,4 +1,4 @@
-"""The optional C++ extension (built by pip, or by scripts/build_native.sh). `core` is None when it is not built or SSBENCH_NATIVE=0.
+"""The optional C++ extension (built by pip, or by scripts/build_native.sh). `core` is None when it is not built or DASHCV_NATIVE=0.
 
 Every function that uses it keeps a Python version with the suffix `_py`, which is also what the tests compare against.
 """
@@ -19,9 +19,9 @@ def runs_here(cpuinfo="/proc/cpuinfo"):
 
 
 core = None
-if os.environ.get("SSBENCH_NATIVE", "1") != "0" and not runs_here():
+if os.environ.get("DASHCV_NATIVE", "1") != "0" and not runs_here():
     warnings.warn("this processor has no AVX2, so DASH uses its Python version, which is about 12 times slower", RuntimeWarning, stacklevel=2)
-elif os.environ.get("SSBENCH_NATIVE", "1") != "0":
+elif os.environ.get("DASHCV_NATIVE", "1") != "0":
     try:
         from . import _native as core
     except ImportError:
