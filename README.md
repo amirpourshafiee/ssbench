@@ -1,5 +1,7 @@
 # ssbench: what actually improves on SIFT?
 
+[![tests](https://github.com/amirpourshafiee/ssbench/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/amirpourshafiee/ssbench/actions/workflows/tests.yml)
+
 A tested benchmark of SIFT (Scale-Invariant Feature Transform) against learned local features (ALIKED, DISK, LightGlue) for
 two-view pose estimation on MegaDepth-1500, followed by nine rounds of experiments on rotation, scale robustness and speed, run on a
 2-core CPU. Negative results are reported with the same care as positive ones.
@@ -123,7 +125,7 @@ The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(
 | `docs/experiments.md` | **the full experiment log**: all sixteen rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
-Tests: `PYTHONPATH=src:tests python -m pytest -q`. Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`
+Tests: `PYTHONPATH=src:tests python -m pytest -q`. GitHub runs them on Linux x86, Linux ARM and an Apple silicon Mac for every pull request, with and without the C++ core (`.github/workflows/tests.yml`). Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`
 (the exact command is in the experiment log).
 
 ## License and credits

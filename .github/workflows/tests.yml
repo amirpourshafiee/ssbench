@@ -1,0 +1,54 @@
+# Every pull request, every push to main, and by hand from the Actions tab.
+# Versions are pinned so that a failure means our change, not a new release. PyTorch 2.16 rejects the older DISK and KeyNet weight files.
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:  # a new push to a pull request stops the run of the push before it; runs on main always finish
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux-x86, os: ubuntu-latest}
+          - {name: linux-arm, os: ubuntu-24.04-arm}
+          - {name: mac-arm, os: macos-latest}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: .github/workflows/tests.yml
+      - name: Install PyTorch (CPU)
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then pip install "torch==2.15.0" --index-url https://download.pytorch.org/whl/cpu; else pip install "torch==2.15.0"; fi
+      - name: Install the rest
+        run: pip install opencv-python-headless==5.0.0.93 kornia==0.9.2 numpy==2.5.3 scikit-image pillow pytest scipy matplotlib pybind11 OpenEXR h5py
+      - name: Install PoseLib and pycolmap (no wheels for Linux ARM; their tests are skipped there)
+        if: matrix.name != 'linux-arm'
+        run: pip install poselib==2.0.5 pycolmap==4.2.1
+      - name: Build the C++ core
+        run: bash scripts/build_native.sh
+      - name: Versions
+        run: |
+          uname -a
+          python -c "import torch,kornia,cv2,numpy;print(torch.__version__,kornia.__version__,cv2.__version__,numpy.__version__)"
+      - name: Tests
+        run: PYTHONPATH=src:tests python -m pytest -q -rs
+      - name: Tests without the C++ core
+        run: SSBENCH_NATIVE=0 PYTHONPATH=src:tests python -m pytest -q -rs
+      - name: Timing
+        run: PYTHONPATH=src python scripts/time_native.py
