@@ -33,3 +33,12 @@ RootSIFT, DSP-SIFT and ORB as baselines also choose their keypoint budget (2048 
 **Known imbalances.** DASH has 4 to 8 times ALIKED's keypoints. ETH3D's 3D points, which decide which pairs are drawn, were found with SIFT features, which may favour SIFT-like detectors a little, DASH included.
 
 Whatever comes out goes into `experiments.md`.
+
+## Amendment, before any test scene was scored
+
+- 2026-12-24, 21:25. Seen so far: the four DASH + AdaLAM rows on the five tuning scenes, nothing on the test scenes. The tuning pairs are too easy to separate methods: AUC@5 is 95 or more above 0.3 overlap (126 of 183 pairs),
+  and 60 to 75 between 0.1 and 0.2. Changes, for tuning and test alike:
+  - Pairs share **0.05 to 0.3** of their 3D points instead of 0.1 to 0.7.
+  - That leaves few pairs in the tuning scenes, so the next three by archive size become tuning scenes too: **lecture_room, meadow, terrace**. The test has the other **17 scenes**.
+  - The tuning runs use one match order instead of three, to save time (the four rows run by `bench_views` keep three). Test scores still average three.
+  The questions, methods, choices and pass rules stay. The tuning results on the first pairs are discarded.

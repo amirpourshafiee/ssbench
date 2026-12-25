@@ -3,7 +3,7 @@
   python -m ssbench.eth3d --src <folder with one folder per scene> --out <root> [--per-scene 100] [--scenes a b]
 Each scene folder holds cameras.txt, images.txt, points3D.txt (COLMAP text files of <scene>_dslr_undistorted.7z from https://www.eth3d.net) and images/, which may be
 reduced copies of the photos. Camera positions come from ETH3D, which aligned the photos to laser scans.
-Pairs are drawn with a fixed seed from those that share 0.1 to 0.7 of their 3D points and are turned against each other by at most 30 degrees in the image plane,
+Pairs are drawn with a fixed seed from those that share 0.05 to 0.3 of their 3D points and are turned against each other by at most 30 degrees in the image plane,
 because the methods compared assume upright photos and some of these were taken with the camera on its side.
 """
 import argparse
@@ -15,7 +15,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-OVERLAP, MAX_ROLL = (0.1, 0.7), 30.0
+OVERLAP, MAX_ROLL = (0.05, 0.3), 30.0
 
 
 def rotation(q):

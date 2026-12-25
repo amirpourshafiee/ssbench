@@ -54,7 +54,8 @@ def main():
         jobs = [([m], [t]) for m, t, _ in json.load(open(choices)).values()]
     subprocess.run(b + ["extract", "--root", root, "--cache", cache, "--configs", *dict.fromkeys(m.split("|")[0] for j, _ in jobs for m in j)], check=True)
     for m, t in jobs:
-        subprocess.run(b + ["run", "--root", root, "--cache", cache, "--out", out, "--estimator", "poselib10k", "--thresholds", *t, "--methods", *m], check=True)
+        # one match order is enough to choose among settings; test scores average three
+        subprocess.run(b + ["run", "--orders", "1" if what == "tune" else "3", "--root", root, "--cache", cache, "--out", out, "--estimator", "poselib10k", "--thresholds", *t, "--methods", *m], check=True)
     if what == "tune":
         import numpy as np
 
@@ -62,7 +63,7 @@ def main():
         from ssbench.metrics import resampled_auc
 
         n = len(load_pairs(find_pairs_file(root)))
-        score = lambda e: float(100 * np.mean([resampled_auc(np.array(e, float)[:, o].copy(), np.arange(n)[None], (5, 10, 20)) for o in range(3)]))
+        score = lambda e: float(100 * np.mean([resampled_auc(np.array(e, float)[:, o].copy(), np.arange(n)[None], (5, 10, 20)) for o in range(len(e[0]))]))
         c = choose(json.load(open(out)), n, score)
         json.dump(c, open(choices, "w"), indent=1)
         for r, v in c.items():

@@ -32,14 +32,14 @@ def test_rotation_agrees_with_opencv():
 def test_convert_keeps_the_right_pairs_with_true_geometry(tmp_path):
     up, ids = quaternion("y", 0), range(100)
     scene(tmp_path / "src" / "room", {
-        "a": (up, (0, 0, 0), ids), "b": (quaternion("y", 10), (1, 0, 0), range(50, 150)),       # shares half with a
+        "a": (up, (0, 0, 0), ids), "b": (quaternion("y", 10), (1, 0, 0), range(80, 180)),       # shares a fifth with a
         "same": (up, (0.1, 0, 0), ids),                                                          # too much overlap with a
         "far": (up, (9, 0, 0), range(500, 600)),                                                 # none
-        "turned": (quaternion("z", 90), (0, 1, 0), range(50, 150))})                             # camera on its side
+        "turned": (quaternion("z", 90), (0, 1, 0), range(80, 180))})                             # camera on its side
     n = eth3d.convert(tmp_path / "src", tmp_path / "out")
     P = load_pairs(tmp_path / "out" / "pairs_calibrated.txt")
     assert {(p.name0, p.name1) for p in P} == {("room/a.jpg", "room/b.jpg"), ("room/b.jpg", "room/same.jpg")}
-    assert n["room"] == (2, 4, 2)
+    assert n["room"] == (2, 4, 2)  # a and same, each with b and with turned
     p = next(p for p in P if p.name0.endswith("/a.jpg"))
     # half-size photos: the principal point (400.5, 300.5) in COLMAP's convention is (200.25, 150.25) there, or (199.75, 149.75) counted from the first pixel's centre
     np.testing.assert_allclose(p.K0, [[350, 0, 199.75], [0, 355, 149.75], [0, 0, 1]])
@@ -49,7 +49,7 @@ def test_convert_keeps_the_right_pairs_with_true_geometry(tmp_path):
 
 
 def test_drawing_is_repeatable_and_capped(tmp_path):
-    scene(tmp_path / "src" / "hall", {f"v{i:02d}": (quaternion("y", i), (i, 0, 0), range(20 * i, 20 * i + 100)) for i in range(12)})
+    scene(tmp_path / "src" / "hall", {f"v{i:02d}": (quaternion("y", i), (i, 0, 0), range(40 * i, 40 * i + 100)) for i in range(12)})
     a = eth3d.convert(tmp_path / "src", tmp_path / "x", per_scene=7)
     eth3d.convert(tmp_path / "src", tmp_path / "y", per_scene=7)
     assert a["hall"][0] == 7
