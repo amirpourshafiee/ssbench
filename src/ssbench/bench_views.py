@@ -10,6 +10,7 @@ import argparse
 import json
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from multiprocessing import get_context
 from pathlib import Path
 
 import cv2
@@ -71,7 +72,7 @@ def run(root, out, side, kpts, estimators, workers=2, names=THREE, configs=CONFI
     if res["meta"] != meta or list(res["configs"]) != list(configs):
         raise ValueError(f"{out} was made with other settings")
     todo = [(i, p) for i, p in enumerate(pairs) if any(str(i) not in res["configs"][c] for c in configs)]
-    with ProcessPoolExecutor(workers) as ex:
+    with ProcessPoolExecutor(workers, get_context("spawn")) as ex:  # a forked worker can hang when this process already runs threads (PyTorch, OpenCV)
         jobs = [ex.submit(run_chunk, (str(root), side, kpts, configs, estimators, todo[s:s + CHUNK])) for s in range(0, len(todo), CHUNK)]
         for n, f in enumerate(as_completed(jobs), 1):
             for c, i, r in f.result():
