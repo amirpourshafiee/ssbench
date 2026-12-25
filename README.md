@@ -150,7 +150,7 @@ The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(
 | `docs/experiments.md` | **the full experiment log**: all sixteen rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
-Tests: `PYTHONPATH=src:tests python -m pytest -q`. GitHub runs them on Linux x86, Linux ARM and an Apple silicon Mac for every pull request, with and without the C++ core (`.github/workflows/tests.yml`), and builds and checks the pip packages when their contents change (`packages.yml`). Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`
+Tests: `PYTHONPATH=src:tests python -m pytest -q`. GitHub runs them on Linux x86, Linux ARM and an Apple silicon Mac for every pull request, with and without the C++ core (`.github/workflows/tests.yml`), and builds and checks the pip packages when their contents change (`packages.yml`). Releases to PyPI: [`docs/releasing.md`](docs/releasing.md). Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`
 (the exact command is in the experiment log).
 
 ## License and credits
