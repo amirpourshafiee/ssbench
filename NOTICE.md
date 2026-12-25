@@ -14,10 +14,11 @@ redistribute anything.
 | [kornia](https://github.com/kornia/kornia) | model loading, KeyNet, AffNet, HardNet, DeDoDe and others | Apache-2.0 (package metadata); each pretrained model it downloads may carry its own licence, see kornia's documentation |
 | [COLMAP](https://github.com/colmap/colmap) (pycolmap) | the DSP-SIFT baseline, not bundled | BSD-3-Clause |
 | [ETH3D](https://www.eth3d.net) (Schoeps et al. 2017) | test photos, not bundled | not checked here; read the terms on their site before publishing or commercial use |
-| [AdaLAM](https://github.com/cavalli1234/AdaLAM) (Cavalli et al.) | match filter, rewritten here from the paper and kornia's version (`src/ssbench/adalam.py`, `native/core.cpp`) | kornia's version: Apache-2.0; check the original repository's licence before redistributing |
+| [AdaLAM](https://github.com/cavalli1234/AdaLAM) (Cavalli et al.) | match filter, rewritten here from the paper and kornia's version (`src/dashcv/adalam.py`, `native/core.cpp`) | kornia's version: Apache-2.0; check the original repository's licence before redistributing |
 | [XFeat](https://github.com/verlab/accelerated_features) (Potje et al.) | rival method, run from a separate clone; none of its code or weights is in this repository | Apache-2.0 |
 | OpenCV (`opencv-python-headless`), PyTorch, NumPy, scikit-image, pytest | libraries | Apache-2.0, Apache-2.0 and others, BSD-3-Clause, BSD, MIT (package metadata) |
-| [SIMDe](https://github.com/simd-everywhere/simde) | translates the AVX2 code for ARM; downloaded by `scripts/build_native.sh` on ARM only, not stored here | MIT |
+| [pybind11](https://github.com/pybind/pybind11) | connects the C++ core to Python; compiled into it | BSD-3-Clause (text in `native/LICENSES.txt`) |
+| [SIMDe](https://github.com/simd-everywhere/simde) | translates the AVX2 code for ARM; downloaded by `scripts/build_native.sh` on ARM only, not stored here, but compiled into the ARM builds | MIT (text in `native/LICENSES.txt`) |
 
 ## Weights in this repository
 
@@ -25,9 +26,9 @@ redistribute anything.
 distributed through kornia, trained with `aliked-n16` as the teacher. Treat them as derived from ALIKED (BSD-3-Clause): keep the ALIKED
 copyright notice with any redistribution. They are research checkpoints, not an endorsement of use for anything else.
 
-`src/ssbench/dash/model.npz` holds a linear projection fitted to DASH descriptors of 2,578 COCO val2017 photos. No image is included.
-`src/ssbench/dash/model_3d.npz` was fitted on 40 MegaDepth scenes (none from MegaDepth-1500), read from the Hugging Face copy `yslan/3dscene_megadepth`. No image is included.
-`src/ssbench/dash/lightglue_warm.npz` is a linear map from DASH to RootSIFT descriptors, fitted on 150 photos of the same MegaDepth scenes. LightGlue weights trained with `lg_train` derive from LightGlue (Apache-2.0).
+`src/dashcv/model.npz` holds a linear projection fitted to DASH descriptors of 2,578 COCO val2017 photos. No image is included.
+`src/dashcv/model_3d.npz` was fitted on 40 MegaDepth scenes (none from MegaDepth-1500), read from the Hugging Face copy `yslan/3dscene_megadepth`. No image is included.
+`src/ssbench/lightglue_warm.npz` is a linear map from DASH to RootSIFT descriptors, fitted on 150 photos of the same MegaDepth scenes. LightGlue weights trained with `lg_train` derive from LightGlue (Apache-2.0).
 ScanNet-1500 is used for evaluation only and is subject to the ScanNet terms of use.
 
 ## Data (not included in this repository)

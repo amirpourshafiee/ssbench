@@ -109,6 +109,15 @@ struct Cells {
 };
 }  // namespace
 
+void closest(const float* p, int n, const float* q, int m, int threads, int* id) {
+  if (!n) { std::fill(id, id + m, -1); return; }
+  float lo[2] = {p[0], p[1]}, hi[2] = {p[0], p[1]}; for (int i = 0; i < 2 * n; i++) { lo[i & 1] = std::min(lo[i & 1], p[i]); hi[i & 1] = std::max(hi[i & 1], p[i]); }
+  const float c = std::max(1.f, std::sqrt((hi[0] - lo[0]) * (hi[1] - lo[1]) / n)); const Cells C(p, n, 4 * c);  // about one point per cell
+  parallel_for(m, threads, [&](int a, int b, int) { for (int j = a; j < b; j++) {
+    int i = -1; for (float r = c; i < 0 && r < 1e8f; r *= 2) i = C.nearest(q[2 * j], q[2 * j + 1], r);  // the closest within r is the closest of all
+    id[j] = std::max(i, 0); } });
+}
+
 void align(const Extractor& E0, const Extractor& E1, const float* x, const float* y, const float* size, const float* A, int n, const AlignParams& q, int threads, float* moved, float* before, float* after) {
   if (!E0.ready() || !E1.ready()) throw std::runtime_error("both extractors need a photo first");
   const Grid g(q.half); parallel_for(n, threads, [&](int a, int b, int) { for (int i = a; i < b; i++) { const Fit f = align_one(E0, E1, g, x + 2 * i, y + 2 * i, size[i], A + 4 * i, q); moved[2 * i] = f.y[0]; moved[2 * i + 1] = f.y[1]; before[i] = f.before; after[i] = f.after; } });

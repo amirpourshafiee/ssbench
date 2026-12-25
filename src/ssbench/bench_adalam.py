@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 import torch
 
-from . import adalam
+from dashcv import adalam
 from .bench_megadepth import _cache_path, load_features
 from .data import find_pairs_file, load_pairs, scale_intrinsics
 from .geometry import pair_pose_error

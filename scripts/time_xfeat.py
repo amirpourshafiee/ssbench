@@ -9,7 +9,8 @@ import time
 import numpy as np
 import torch
 
-from ssbench import adalam, xfeat
+from dashcv import adalam
+from ssbench import xfeat
 from ssbench.data import find_pairs_file, load_pairs, scale_intrinsics, subsample
 from ssbench.features import get_extractor, load_image
 from ssbench.geometry import pair_pose_error

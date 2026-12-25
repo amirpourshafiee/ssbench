@@ -35,4 +35,7 @@ template <class T>
 void nearest_by_kind(const T* A, const int* ka, int na, const T* B, const int* kb, int nb, int dim, float norm2, int threads, std::vector<int>& nn, std::vector<float>& ratio, std::vector<uint8_t>& mutual);
 // Dominant in-plane rotation (radians) among angle differences, and the share of votes within 15 degrees of it.
 void vote_rotation(const float* d, int n, float& angle, float& support);
+// filters.cpp
+void sum_taps(const uint8_t* img, int w, int h, const int* dx, const int* dy, const float* wt, int n, int threads, uint8_t* out);
+void warp(const uint8_t* img, int w, int h, const double* M, int ow, int oh, int threads, uint8_t* out);
 }  // namespace core

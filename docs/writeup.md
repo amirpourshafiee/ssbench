@@ -1,6 +1,6 @@
 # Learned features against SIFT, and six rounds of trying to make them rotation robust on a CPU
 
-*Amir Pourshafiee, December 2026. Code, data handling and every number: [github.com/amirpourshafiee/ssbench](https://github.com/amirpourshafiee/ssbench).*
+*Amir Pourshafiee, December 2026. Code, data handling and every number: [github.com/amirpourshafiee/dashcv](https://github.com/amirpourshafiee/dashcv).*
 
 ## The question
 

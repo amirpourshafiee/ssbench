@@ -1,12 +1,14 @@
-"""DASH in NumPy and OpenCV: the same algorithm as native/dash.cpp, for machines where the extension is not built.
+"""DASH in NumPy: the same algorithm as native/dash.cpp, for machines where the extension is not built.
 
 Same interface as the C++ module, about 15 times slower. Results agree closely but not bit for bit, since the C++
 code uses fast approximations of arctangent and reciprocal square root.
 """
 from types import SimpleNamespace
 
-import cv2
 import numpy as np
+
+from .filters import blur, neighbour_max
+
 
 P, NO = 16, 8
 DARK, BRIGHT, SADDLE = 0, 1, 2
@@ -21,7 +23,7 @@ def _blur(img, sigma):
     r = min(12, max(1, int(np.ceil(3 * sigma))))
     k = np.exp(-0.5 * np.arange(-r, r + 1) ** 2 / sigma**2)
     k = (k / k.sum()).astype(np.float32)
-    return cv2.sepFilter2D(img, cv2.CV_32F, k, k, borderType=cv2.BORDER_REPLICATE)
+    return blur(img, k)
 
 
 def _top(key, n):
@@ -92,11 +94,8 @@ class Extractor:
 
     def _extrema(self, D, l, sg, thr, B=4):
         """(y, x) where sg * response is above thr and above all 26 neighbours."""
-        ring = np.ones((3, 3), np.uint8)
-        full = ring.copy()
-        ring[1, 1] = 0
         v = sg * D[l]
-        ok = (v > thr) & (v > cv2.dilate(v, ring)) & (v > cv2.dilate(sg * D[l - 1], full)) & (v > cv2.dilate(sg * D[l + 1], full))
+        ok = (v > thr) & (v > neighbour_max(v, centre=False)) & (v > neighbour_max(sg * D[l - 1])) & (v > neighbour_max(sg * D[l + 1]))
         ok[:B] = ok[-B:] = False
         ok[:, :B] = ok[:, -B:] = False
         return np.nonzero(ok)
@@ -284,7 +283,7 @@ class Extractor:
         return k, t, self._i8(self._project(self.raw(k)))
 
     def select_scored(self, k, t, shape):
-        from ..dash_train import context_py
+        from .kinds import context_py
 
         raw = self.raw(k)
         w1, b1, w2 = self.scorer
@@ -328,8 +327,8 @@ def vote_rotation(d):
 
 def match_pair(e0, e1, img0, img1, pool, ratio, votes, angle=None, consistent=False):
     """See native/dash.cpp: one rotation per photo pair. Returns both feature sets, matches, ratios, rotation, vote share and local maps."""
-    from ..adalam import consensus_py, nearest_py
-    from ..matching import match_kinds_py
+    from .adalam import consensus_py, nearest_py
+    from .kinds import match_kinds_py
 
     K, E = [], (e0, e1)
     for e, im in zip(E, (img0, img1)):

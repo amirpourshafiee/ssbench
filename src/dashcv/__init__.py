@@ -2,12 +2,15 @@
 
 It runs on a CPU (C++, or NumPy where that is not built) and, with backend="gpu", on an NVIDIA or Apple graphics processor."""
 import os
+
 import numpy as np
 
-from ..native import core
-from ..native import threads as _threads
+from .native import core
+from .native import threads as _threads
 from . import pure
 from .layout import LAYOUTS
+
+__version__ = "0.1.0"
 HERE = os.path.dirname(__file__)
 DEFAULT_MODEL = os.path.join(HERE, "model.npz")
 MODEL_3D = os.path.join(HERE, "model_3d.npz")  # upright photos: projection and keypoint scorer trained on posed 3D pairs
@@ -15,7 +18,7 @@ LAST = 1e-3  # response weight that ranks every saddle point behind every blob
 
 def _module(backend):
     """The implementation behind a backend name: each has Extractor and match_pair. The GPU one is loaded only when asked for."""
-    if backend == "native" and core is None: raise ImportError("the C++ extension is not built; run scripts/build_native.sh")
+    if backend == "native" and core is None: raise ImportError("the C++ extension is not built; run scripts/build_native.sh, or reinstall with pip")
     if backend == "gpu":
         from . import gpu
         return gpu
@@ -49,7 +52,7 @@ class DASH:
 
 def match(d1, d2, kind1=None, kind2=None, ratio=0.9, norm2=512.0**2, threads=1):
     """Mutual nearest neighbours with Lowe's ratio test, for vectors of one shared norm. Returns (m x 2 indices, m ratios)."""
-    from ..matching import match_kinds
+    from .kinds import match_kinds
 
     a, b, r = match_kinds(d1, d2, ratio, kind1, kind2, norm2, threads)
     return np.stack([a, b], 1), r
@@ -60,7 +63,7 @@ class DashPairMatcher:
 
     angle=None finds it by voting: the strongest `votes` keypoints are matched with per-keypoint orientations, and the most common
     angle difference wins. angle=<radians> uses a known rotation (from gravity, say); angle=0 assumes upright photos.
-    consistent=True keeps the matches that agree with their neighbours (AdaLAM, see ssbench/adalam.py) instead of those that pass the ratio test.
+    consistent=True keeps the matches that agree with their neighbours (AdaLAM, see adalam.py) instead of those that pass the ratio test.
     backend="gpu" does all of it on a graphics processor (device: "cuda", "mps", ...; None takes the first one found).
     views=True also detects again in photos compressed to each other's viewpoint (see views.py). It implies consistent=True.
     saddles=True fills the rest of max_keypoints with saddle points of the brightness where a photo has too few blobs. Where the blobs fill it, nothing changes.

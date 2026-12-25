@@ -11,13 +11,13 @@ A grown match pairs a keypoint of one photo with a computed place in the other, 
 idea (Lhuillier and Quan 2002; Čech, Matas and Perďoch 2008). C++ in native/grow.cpp, NumPy versions here (suffix _py), about 15 times slower.
 
 At twice the usual keypoints, with saddle points, it adds 1.6 AUC@5 points on the landmarks of the Image Matching Challenge 2021 and 1.2 on
-ScanNet-1500, for 1.6 times the time, when PoseLib estimates the pose. With OpenCV's MAGSAC++ it does not pay (1.2 points lost on MegaDepth-1500).
+ScanNet-1500, for 1.5 times the time, when PoseLib estimates the pose. With OpenCV's MAGSAC++ it does not pay (1.2 points lost on MegaDepth-1500).
 So it is off by default. See docs/experiments.md, round seventeen.
 """
 import numpy as np
 
-from .. import adalam
-from ..native import core
+from . import adalam
+from .native import core
 
 FEW = 8  # with fewer matches there is nothing to start from
 MOST = 2000  # keypoints of each photo to look for, drawn evenly from those without a match (0: all of them)
@@ -51,8 +51,6 @@ def extend(e0, e1, k0, k1, x, y, ratio, size0, size1, n_threads=1, most=None):
     """x, y: matched points of the two photos; ratio: their distance ratios; k0, k1: all keypoints; size: (width, height).
 
     Returns the points with y made more exact, followed by the grown matches."""
-    from scipy.spatial import cKDTree
-
     n, most = len(x), MOST if most is None else most
     x, y = np.asarray(x, np.float32).reshape(-1, 2), np.asarray(y, np.float32).reshape(-1, 2)
     if n < FEW or not len(k0) or not len(k1):  # viewpoint correction can find matches where the photos themselves have no keypoints
@@ -62,8 +60,8 @@ def extend(e0, e1, k0, k1, x, y, ratio, size0, size1, n_threads=1, most=None):
     if not len(maps):
         return x, y
     align, grow = _version(e0)
-    A = np.ascontiguousarray(maps[cKDTree(maps[:, :2]).query(x)[1], 4:8])
-    size = k0[cKDTree(k0[:, :2]).query(x)[1], 2]
+    A = np.ascontiguousarray(maps[closest(maps[:, :2], x, n_threads), 4:8])
+    size = k0[closest(k0[:, :2], x, n_threads), 2]
     z, before, after = align(e0, e1, x, y, size, A, half=10, spacing=0.4, least=1.0, iterations=12, settled=0.01, threads=n_threads)
     good = (after > 0.7) & (after >= before) & (np.linalg.norm(z - y, axis=1) < np.maximum(3, 1.5 * size * np.sqrt(_det(A))))
     y = np.where(good[:, None], z, y).astype(np.float32)
@@ -83,7 +81,20 @@ def _det(A):
     return A[:, 0] * A[:, 3] - A[:, 1] * A[:, 2]
 
 
+def closest(p, q, n_threads=1):
+    """For every point of q, the index of the closest point of p."""
+    return closest_py(p, q) if core is None else core.closest(p, q, n_threads)
+
+
 # ---- NumPy versions of native/grow.cpp
+def closest_py(p, q, block=2048):
+    p, q = np.asarray(p, float), np.asarray(q, float)
+    s, out = (p * p).sum(1), [np.zeros(0, np.int32)]
+    for i in range(0, len(q), block):
+        out.append((s - 2 * (q[i:i + block] @ p.T)).argmin(1))  # squared distance less |q|^2
+    return np.concatenate(out).astype(np.int32)
+
+
 def _levels(e, blur):
     """For every blur: octave and index of the pyramid level that is closest to it, or (-1, 0) for the photo itself."""
     p, raw = e.params, blur < 0.7071
@@ -164,22 +175,22 @@ def grow_py(e0, e1, x, y, maps, known, keypoints, rounds=2, most=0, reach=0.06, 
     """Looks for keypoints (x, y, size) of the first photo, given seed matches with their 2x2 maps. Keypoints near `known` points are skipped.
 
     Returns the indices of those found, their places in the second photo, and the correlations."""
-    from scipy.spatial import cKDTree
-
     k, (h0, w0), (h1, w1) = np.asarray(keypoints), e0._pyr[0][0].shape, e1._pyr[0][0].shape
     X, Y, A = (np.asarray(v, np.float32).reshape(-1, c) for v, c in ((x, 2), (y, 2), (maps, 4)))
     none = np.zeros(0, np.int32), np.zeros((0, 2), np.float32), np.zeros(0, np.float32)
     if not len(X) or not len(k):
         return none
     R, far = reach * np.sqrt(h0 * w0), drift * np.sqrt(h1 * w1)
-    todo = np.nonzero(cKDTree(known).query(k[:, :2])[0] >= SAME)[0] if len(known) else np.arange(len(k))
+    far_from = lambda p, q: np.linalg.norm(p[closest_py(p, q)] - q, axis=1)
+    todo = np.nonzero(far_from(np.asarray(known), k[:, :2]) >= SAME)[0] if len(known) else np.arange(len(k))
     if 0 < most < len(todo):
         todo = todo[((np.arange(most) + 0.5) * len(todo) / most).astype(int)]
     out = [none]
     for _ in range(rounds):
         if not len(todo):
             break
-        d, s = cKDTree(X).query(k[todo, :2])
+        s = closest_py(X, k[todo, :2])
+        d = np.linalg.norm(X[s] - k[todo, :2], axis=1)
         p = Y[s] + np.einsum("nab,nb->na", A[s].reshape(-1, 2, 2), k[todo, :2] - X[s])
         ok = (d < R) & (p > BORDER).all(1) & (p[:, 0] < w1 - BORDER) & (p[:, 1] < h1 - BORDER)
         i, s, p, todo = todo[ok], s[ok], p[ok], todo[~ok]

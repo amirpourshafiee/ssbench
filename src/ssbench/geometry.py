@@ -10,7 +10,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from .native import core, threads
+from dashcv.native import core, threads
 
 # RANSAC: Random Sample Consensus. MAGSAC++: Marginalizing Sample Consensus (OpenCV USAC_MAGSAC).
 ESTIMATORS = {"ransac": cv2.RANSAC, "magsac": cv2.USAC_MAGSAC}

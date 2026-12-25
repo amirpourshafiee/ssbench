@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from ssbench.bench_rotated import matcher_table, modes_for
-from ssbench.dash import DASH, match
+from dashcv import DASH, match
 from ssbench.features import get_extractor, sift_keypoints, to_rootsift
 from ssbench.matching import LightGlueMatcher, lightglue_family, match_ratio_mnn
 
@@ -123,7 +123,7 @@ def test_lightglue_accepts_dash_keypoints(img):
 
 def test_native_scorer_matches_the_training_code(img):
     """The C++ scorer must pick the keypoints that the Python training code would pick."""
-    from ssbench.dash import MODEL_3D
+    from dashcv import MODEL_3D
     from ssbench.dash_train import context, score, scorer_input
 
     m = dict(np.load(MODEL_3D)); n = 250; o = dict(threshold=.002, upright=True)

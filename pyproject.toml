@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=77", "pybind11>=2.13"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dashcv"
+description = "DASH: a fast local image feature and matcher that needs no neural network (C++ with a Python fallback, optional GPU)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE.md", "native/LICENSES.txt"]
+authors = [{name = "Amir Pourshafiee"}]
+keywords = ["computer vision", "local features", "image matching", "SIFT", "structure from motion"]
+classifiers = ["Programming Language :: Python :: 3", "Programming Language :: C++", "Operating System :: POSIX :: Linux", "Operating System :: MacOS",
+               "Topic :: Scientific/Engineering :: Image Recognition"]
+dependencies = ["numpy>=1.23"]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+gpu = ["torch"]
+
+[project.urls]
+Source = "https://github.com/amirpourshafiee/dashcv"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+packages = ["dashcv"]
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = {attr = "dashcv.__version__"}
+
+[tool.setuptools.package-data]
+dashcv = ["model.npz", "model_3d.npz", "dash.metal"]
+
+[tool.cibuildwheel]
+build = ["cp310-*", "cp311-*", "cp312-*", "cp313-*", "cp314-*"]
+skip = ["*-musllinux_*"]
+archs = ["native"]
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
+# in a clean environment, so with NumPy alone
+test-command = "python {project}/scripts/check_install.py"
+
+[tool.cibuildwheel.macos]
+environment = {MACOSX_DEPLOYMENT_TARGET = "11.0"}

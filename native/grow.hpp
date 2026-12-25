@@ -26,4 +26,7 @@ struct Grown { std::vector<int> id; std::vector<float> y, correlation; };  // ke
 // seeds (px, py, pA; m of them): matches with their local maps. known (n_known points of the first photo): keypoints near these are skipped.
 // k: n keypoints of the first photo as x, y, size. Results are the same for any number of threads.
 void grow(const Extractor& E0, const Extractor& E1, const float* px, const float* py, const float* pA, int m, const float* known, int n_known, const float* k, int n, const GrowParams& q, int threads, Grown& out);
+
+// For each of the m points q: the closest of the n points p (x, y pairs; the lower index if two are equally close), or -1 if there are none.
+void closest(const float* p, int n, const float* q, int m, int threads, int* id);
 }  // namespace dash

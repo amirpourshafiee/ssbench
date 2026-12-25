@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from .features import Features
-from .native import core, threads
+from dashcv.native import core, threads
 
 PRESETS = {
     "base": dict(),

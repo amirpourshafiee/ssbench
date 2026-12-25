@@ -54,7 +54,7 @@ def train(scenes, steps, batch, name):
 
     vol.reload()
     json.dump(scenes, open("/vol/data/scenes.json", "w"))
-    subprocess.run(f"python -m ssbench.lg_train train --data /vol/data --warm /repo/src/ssbench/dash/lightglue_warm.npz --out /vol/{name}.pt --steps {steps} --batch {batch} "
+    subprocess.run(f"python -m ssbench.lg_train train --data /vol/data --warm /repo/src/ssbench/lightglue_warm.npz --out /vol/{name}.pt --steps {steps} --batch {batch} "
                    f"--kpts {TRAIN_KPTS} --workers 4 --warmup {min(500, steps // 4)} --val-every {min(1000, steps)} --val-pairs 400", shell=True, check=True)
     vol.commit()
 

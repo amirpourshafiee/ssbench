@@ -1,14 +1,13 @@
-"""Match growing (ssbench/dash/grow.py, native/grow.cpp) and the saddles option of DashPairMatcher."""
+"""Match growing (dashcv/grow.py, native/grow.cpp) and the saddles option of DashPairMatcher."""
 import cv2
 import numpy as np
 import pytest
-from test_views import axis_squeeze, correct, texture, tilted
+from test_views import correct, texture, tilted
 
-from ssbench.dash import DashPairMatcher
-from ssbench.dash import grow as G
-from ssbench.dash import pure
-from ssbench.dash.views import turn
-from ssbench.native import core
+from dashcv import DashPairMatcher
+from dashcv import grow as G
+from dashcv import pure
+from dashcv.native import core
 
 built = pytest.mark.skipif(core is None, reason="C++ extension not built")
 BACKENDS = ["python", pytest.param("native", marks=built)]
@@ -87,6 +86,19 @@ def test_align_and_grow_agree_between_cpp_and_python():
     both, m, n = np.intersect1d(i, j, return_indices=True)
     assert len(both) > 200 and len(both) > 0.97 * max(len(i), len(j))
     assert np.median(np.linalg.norm(y[m] - z[n], axis=1)) < 0.01
+
+
+@pytest.mark.parametrize("version", [G.closest_py, pytest.param(lambda p, q: core.closest(p, q, 2), marks=built)])
+def test_closest_point_is_the_closest(version):
+    r = np.random.default_rng(0)
+    spread = np.r_[r.uniform(0, 900, (300, 2)), r.normal(450, 2, (300, 2))]  # even, and in one heap
+    for p, q in ((spread, r.uniform(-200, 1100, (5000, 2))), (spread[:1], spread), (np.ones((4, 2)), spread[:9]), (np.c_[spread[:, 0], np.zeros(600)], spread)):
+        p, q = p.astype(np.float32), q.astype(np.float32)
+        d = np.linalg.norm(q[:, None].astype(float) - p[None], axis=2)
+        i = version(p, q)
+        assert i.dtype == np.int32 and i.shape == (len(q),)
+        np.testing.assert_allclose(d[np.arange(len(q)), i], d.min(1), atol=1e-3)
+    assert version(p, q[:0]).shape == (0,)
 
 
 @built

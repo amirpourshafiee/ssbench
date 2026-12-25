@@ -10,7 +10,7 @@ import numpy as np
 
 from ssbench.bench_grow import CONFIGS
 from ssbench.bench_views import CONFIGS as STORED
-from ssbench.dash import DashPairMatcher
+from dashcv import DashPairMatcher
 from ssbench.data import find_pairs_file, load_pairs
 from ssbench.features import load_image
 
@@ -28,19 +28,18 @@ def main():
     out = {}
     for threads in (1, 2):
         cv2.setNumThreads(threads)
-        for c, o in {**STORED, **CONFIGS}.items():
-            m = DashPairMatcher(int(a.kpts * o.get("budget", 1)), threads=threads, consistent=True, **{k: v for k, v in o.items() if k != "budget"})
-            best = []
-            for g in photos:
-                t = []
-                for _ in range(3):
+        M = {c: DashPairMatcher(int(a.kpts * o.get("budget", 1)), threads=threads, consistent=True, **{k: v for k, v in o.items() if k != "budget"}) for c, o in {**STORED, **CONFIGS}.items()}
+        ms, n = {c: np.full(len(photos), np.inf) for c in M}, {}
+        for _ in range(3):  # methods take turns, so that a slow spell of the machine does not hit one of them alone
+            for i, g in enumerate(photos):
+                for c, m in M.items():
                     s = time.perf_counter()
                     x, _, _ = m.match(*g, angle=0.0)
-                    t.append(1000 * (time.perf_counter() - s))
-                best.append((min(t), len(x)))
-            ms, n = np.mean(best, 0)
-            out[f"{c}, {threads} thread{'s' * (threads > 1)}"] = dict(ms=round(float(ms), 1), matches=round(float(n)))
-            print(f"{threads} {c:46s} {ms:6.0f} ms  {n:6.0f} matches", flush=True)
+                    ms[c][i], n[c, i] = min(ms[c][i], 1000 * (time.perf_counter() - s)), len(x)
+        for c in M:
+            mean, matches = float(ms[c].mean()), float(np.mean([n[c, i] for i in range(len(photos))]))
+            out[f"{c}, {threads} thread{'s' * (threads > 1)}"] = dict(ms=round(mean, 1), matches=round(matches))
+            print(f"{threads} {c:46s} {mean:6.0f} ms  {matches:6.0f} matches", flush=True)
     Path(a.out).write_text(json.dumps(dict(pairs=a.pairs, kpts=a.kpts, side=1600, results=out), indent=1))
 
 

@@ -43,7 +43,7 @@ def run_chunk(a):
     root, side, kpts, configs, estimators, items = a
     import torch
 
-    from .dash import DashPairMatcher
+    from dashcv import DashPairMatcher
     from .features import load_image
 
     torch.set_num_threads(1)
