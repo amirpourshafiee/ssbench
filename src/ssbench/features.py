@@ -109,11 +109,9 @@ class DspSiftExtractor:
     name = "dspsift"
 
     def __init__(self, max_kpts: int = 2048):
-        import pycolmap
+        from .colmap_sift import DspSift
 
-        o = pycolmap.FeatureExtractionOptions()
-        o.sift.max_num_features, o.sift.domain_size_pooling, o.num_threads = max_kpts, True, 1
-        self.sift = pycolmap.Sift(o, pycolmap.Device.cpu)
+        self.sift = DspSift(max_kpts)
 
     def extract(self, rgb: np.ndarray) -> Features:
         gray = np.ascontiguousarray(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY))
