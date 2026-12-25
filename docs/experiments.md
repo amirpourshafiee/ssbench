@@ -917,13 +917,13 @@ Rules: `docs/eth3d_protocol.md`, committed (d95c546) before any method ran on th
 | DASH, twice the keypoints | 87.3 / 91.5 / 94.1 | +2.1 [+1.5, +2.7], [+1.5, +2.7] | 0.25 s |
 | ALIKED 2048 + LightGlue | 86.2 / 90.6 / 93.4 | +3.2 [+2.0, +4.3], [+1.0, +6.0] | 8.4 s |
 | DASH + AdaLAM | 84.9 / 89.5 / 92.5 | +4.5 [+3.7, +5.4], [+3.6, +5.7] | 0.21 s |
-| DSP-SIFT, ratio test | 79.8 / 85.2 / 89.0 | +9.5 [+8.1, +10.9], [+5.9, +13.2] | |
-| RootSIFT, ratio test | 77.5 / 83.0 / 87.0 | +11.9 [+10.4, +13.4], [+8.2, +15.6] | |
+| DSP-SIFT, ratio test | 79.8 / 85.2 / 89.0 | +9.5 [+8.1, +10.9], [+5.9, +13.2] | 4.9 s |
+| RootSIFT, ratio test | 77.5 / 83.0 / 87.0 | +11.9 [+10.4, +13.4], [+8.2, +15.6] | 0.67 s |
 | ALIKED 2048, ratio test | 75.9 / 81.4 / 85.2 | +13.5 [+12.0, +15.0], [+9.4, +19.3] | |
 | XFeat 4096 + LighterGlue | 73.0 / 79.9 / 84.9 | +16.4 [+14.9, +17.9], [+13.5, +19.8] | |
-| ORB, ratio test | 37.7 / 46.2 / 54.1 | +51.7 [+49.8, +53.7], [+45.5, +59.0] | |
+| ORB, ratio test | 37.7 / 46.2 / 54.1 | +51.7 [+49.8, +53.7], [+45.5, +59.0] | 0.32 s |
 
-Times: median of 11 pairs, 2 CPU cores, two photos plus matching, without pose estimation. The slowest pair took "both" 1.1 s. On a GPU this ratio would differ, probably in favour of ALIKED + LightGlue; it was not measured.
+Times: median of 11 pairs, 2 CPU cores, two photos plus matching, without pose estimation. The slowest pair took "both" 1.1 s. DSP-SIFT, RootSIFT and ORB were timed later on the same pairs, with one photo per core, which is their faster way; DASH took 0.24 and "both" 0.55 s in that run. COLMAP's DSP-SIFT runs on the CPU here, with its default settings. On a GPU this ratio would differ, probably in favour of ALIKED + LightGlue; it was not measured.
 
 By the rules: "both" beats viewpoint correction alone, and beats ALIKED + LightGlue as set up in this project (2048 keypoints).
 

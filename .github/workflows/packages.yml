@@ -10,6 +10,7 @@ on:
       - "scripts/check_install.py"
       - "pyproject.toml"
       - "setup.py"
+      - "docs/pypi.md"
       - "MANIFEST.in"
       - ".github/workflows/packages.yml"
   push:
@@ -21,13 +22,15 @@ on:
       - "scripts/check_install.py"
       - "pyproject.toml"
       - "setup.py"
+      - "docs/pypi.md"
       - "MANIFEST.in"
       - ".github/workflows/packages.yml"
   workflow_dispatch:
+  workflow_call:  # publish.yml builds what it uploads with this file
 permissions:
   contents: read
 concurrency:
-  group: packages-${{ github.event.pull_request.number || github.run_id }}
+  group: packages-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 jobs:
   wheels:

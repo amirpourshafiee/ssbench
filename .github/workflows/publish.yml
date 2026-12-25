@@ -1,0 +1,53 @@
+# Publishes dashcv to PyPI when a GitHub release is published. Started by hand from the Actions tab, it builds and checks everything but uploads nothing.
+# PyPI trusts this file by name ("trusted publishing"), so no password or key is stored. Set up once: docs/releasing.md
+name: publish
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  packages:
+    uses: ./.github/workflows/packages.yml
+  check:
+    name: check what would be uploaded
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v6
+        with:
+          path: dist
+          merge-multiple: true
+      - run: pip install twine && twine check --strict dist/*
+      - env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: python scripts/check_release.py dist ${TAG:+--tag "$TAG"}
+      - uses: actions/upload-artifact@v5
+        with:
+          name: checked
+          path: dist/*
+  upload:
+    name: upload to PyPI
+    if: github.event_name == 'release' && github.repository == 'amirpourshafiee/dashcv'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/dashcv/
+    permissions:
+      id-token: write  # proves to PyPI that this is the trusted workflow
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: checked
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
