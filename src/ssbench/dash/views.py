@@ -15,7 +15,7 @@ for 2 to 2.5 times the time, so it is off by default. See docs/experiments.md, r
 import cv2
 import numpy as np
 
-from ..adalam import consensus, nearest
+from .. import adalam
 
 STRETCH, SPREAD, TOP = 1.25, 0.35, 3  # least stretch worth a pass; radius of a group (log stretch); passes
 FEW, TILT = 60, 0.5
@@ -52,8 +52,9 @@ def dominant_stretches(maps):
     return out
 
 
-def compress(img, B):
-    """img under the 2x2 map B (no axis longer than 1), low-passed first so that nothing aliases. Returns the photo and the 2x3 matrix."""
+def compress(img, B, device=None):
+    """img under the 2x2 map B (no axis longer than 1), low-passed first so that nothing aliases. Returns the photo and the 2x3 matrix.
+    device: a gpu.Extractor that does the work and keeps the photo on its device."""
     _, S, Vt = np.linalg.svd(B)
     C = (Vt.T * (0.64 * np.maximum(1 / S**2 - 1, 0) + 0.01)) @ Vt
     r = min(25, int(3 * np.sqrt(C.max())) + 1)
@@ -65,12 +66,14 @@ def compress(img, B):
     lo = c.min(0)
     M = np.c_[B, -lo]
     size = tuple(int(np.ceil(v)) for v in c.max(0) - lo)
+    if device is not None:
+        return device.compress(img, M, size, k / k.sum()), M
     return cv2.warpAffine(cv2.filter2D(img, -1, k / k.sum(), borderType=cv2.BORDER_REPLICATE), M, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), M
 
 
 def features_in_view(dash, img, B, border=4):
     """Upright DASH features of img seen under B, with positions and sizes in img's own pixels."""
-    g, M = compress(img, B)
+    g, M = compress(img, B, dash.e if dash.backend == "gpu" and dash.e.compresses else None)
     if min(g.shape) < 48:
         return None
     p, was = dash.e.params, dash.e.params.upright
@@ -86,6 +89,15 @@ def features_in_view(dash, img, B, border=4):
     return k[ok], t[ok], d[ok]
 
 
+def matcher(dash):
+    """What provides `nearest` and `consensus` for this extractor's backend."""
+    if dash.backend != "gpu":
+        return adalam
+    from .gpu import Matcher
+
+    return Matcher(dash.e.dev)
+
+
 def match_view(dash, img0, img1, f0, f1, A, angle, threads=1):
     """Matches (points in img0, in img1, ratios) and local maps, after compressing the photo that A shows in more detail."""
     first = np.linalg.det(A) <= 1  # the second photo is the coarser one
@@ -95,8 +107,9 @@ def match_view(dash, img0, img1, f0, f1, A, angle, threads=1):
     if f is None:
         return None
     (k0, t0, d0), (k1, t1, d1) = (f, f1) if first else (f0, f)
-    nn, q, mutual = nearest(d0, d1, t0, t1, 512.0**2, threads)
-    c, maps = consensus(k0[:, :2], k1[:, :2], nn, q, mutual, img0.shape[::-1], img1.shape[::-1], (k0[:, 2], k1[:, 2]), n_threads=threads)
+    on = matcher(dash)
+    nn, q, mutual = on.nearest(d0, d1, t0, t1, 512.0**2, threads)
+    c, maps = on.consensus(k0[:, :2], k1[:, :2], nn, q, mutual, img0.shape[::-1], img1.shape[::-1], (k0[:, 2], k1[:, 2]), n_threads=threads)
     i = np.nonzero((c > 0) & mutual)[0]
     return k0[i, :2], k1[nn[i], :2], q[i], maps
 

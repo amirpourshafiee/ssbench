@@ -78,6 +78,9 @@ from ssbench.dash import DashPairMatcher   # first: pip install pybind11 && bash
 k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("photo1.jpg", 0))
 ```
 
+The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(backend="gpu")`, with the same accuracy. Per pair at 8192 keypoints, against C++ on
+8 threads: NVIDIA A100 18 ms against 85, A10 17 against 69, T4 36 against 96, Apple M1 78 against 88. See "DASH on a GPU" in `docs/experiments.md`.
+
 `RotationRobustMatcher(steer=False)` uses the full 4-way rotation search instead of steer2.
 
 ## How it was evaluated
@@ -108,6 +111,7 @@ k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("
 | `src/ssbench/bench_megadepth.py`, `bench_rotated.py`, `bench_synth.py` | the benchmarks |
 | `src/ssbench/finetune.py`, `steerer.py`, `detector.py`, `refine.py`, `diagnose.py` | the experiments |
 | `src/ssbench/dash/` | the DASH feature and `DashPairMatcher` |
+| `src/ssbench/dash/gpu.py`, `kernels.py`, `dash.metal`, `cuda.py`, `scripts/time_gpu.py`, `scripts/check_gpu_accuracy.py`, `scripts/modal_gpu.py` | DASH on an NVIDIA or Apple GPU, its timing, and its accuracy against the C++ version |
 | `src/ssbench/adalam.py`, `bench_adalam.py` | the AdaLAM match filter for any feature, and its benchmark |
 | `src/ssbench/lg_train.py`, `bench_lightglue_dash.py`, `scripts/modal_lightglue.py` | training LightGlue on DASH descriptors, its test, and the job for a rented GPU |
 | `src/ssbench/imc.py`, `docs/imc_protocol.md`, `scripts/run_imc.sh` | the test on unseen photos and the rules fixed before it |

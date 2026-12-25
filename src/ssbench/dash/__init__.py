@@ -1,4 +1,6 @@
-"""DASH: a CPU local feature (det-Hessian detector, multi-support descriptor, partitioned matcher)."""
+"""DASH: a local feature without a neural network (det-Hessian detector, multi-support descriptor, partitioned matcher).
+
+It runs on a CPU (C++, or NumPy where that is not built) and, with backend="gpu", on an NVIDIA or Apple graphics processor."""
 import os
 import numpy as np
 
@@ -10,14 +12,25 @@ HERE = os.path.dirname(__file__)
 DEFAULT_MODEL = os.path.join(HERE, "model.npz")
 MODEL_3D = os.path.join(HERE, "model_3d.npz")  # upright photos: projection and keypoint scorer trained on posed 3D pairs
 
+def _module(backend):
+    """The implementation behind a backend name: each has Extractor and match_pair. The GPU one is loaded only when asked for."""
+    if backend == "native" and core is None: raise ImportError("the C++ extension is not built; run scripts/build_native.sh")
+    if backend == "gpu":
+        from . import gpu
+        return gpu
+    if backend not in ("native", "python"): raise ValueError(f"backend must be native, python or gpu, not {backend!r}")
+    return core if backend == "native" else pure
+
+
 class DASH:
     """detect_and_compute(gray uint8) -> (keypoints [n x 5: x, y, sigma, angle, response], kind [n], int8 descriptors)."""
-    def __init__(self, max_keypoints=0, model=DEFAULT_MODEL, pool=0, backend=None, **kw):
+    def __init__(self, max_keypoints=0, model=DEFAULT_MODEL, pool=0, backend=None, device=None, **kw):
         """pool > 0 detects pool * max_keypoints candidates and keeps those the model's learned scorer ranks highest.
-        backend: "native" (C++), "python", or None for C++ when it is built."""
-        if backend == "native" and core is None: raise ImportError("the C++ extension is not built; run scripts/build_native.sh")
+        backend: "native" (C++), "python", "gpu" (see gpu.py), or None for C++ when it is built, else Python.
+        device: for "gpu" only: "cuda", "mps", "cuda:1", ... None takes the first GPU it finds."""
         self.backend = backend or ("python" if core is None else "native")
-        self.e = (core if self.backend == "native" else pure).Extractor(); p = self.e.params; p.max_keypoints = max_keypoints
+        if device is not None and self.backend != "gpu": raise ValueError('device needs backend="gpu"')
+        m = _module(self.backend); self.e = m.Extractor(device) if self.backend == "gpu" else m.Extractor(); p = self.e.params; p.max_keypoints = max_keypoints
         if model is not None and not isinstance(model, dict): model = dict(np.load(model))
         if model:
             for k, v in model.items():
@@ -27,7 +40,7 @@ class DASH:
         if pool: self.e.set_scorer(model["s_w1"], model["s_b1"], model["s_w2"])
         for k, v in kw.items(): setattr(p, k, v)
     def detect_and_compute(self, img):
-        img = np.ascontiguousarray(img)
+        if isinstance(img, np.ndarray): img = np.ascontiguousarray(img)  # the GPU backend also takes a tensor on its device
         return self.e.detect_describe_scored(img, self.pool) if self.pool else self.e.detect_and_compute(img)
     def detect(self, img): return self.e.detect(np.ascontiguousarray(img))
     def describe(self, k, t): return self.e.describe(k, t)
@@ -47,15 +60,16 @@ class DashPairMatcher:
     angle=None finds it by voting: the strongest `votes` keypoints are matched with per-keypoint orientations, and the most common
     angle difference wins. angle=<radians> uses a known rotation (from gravity, say); angle=0 assumes upright photos.
     consistent=True keeps the matches that agree with their neighbours (AdaLAM, see ssbench/adalam.py) instead of those that pass the ratio test.
+    backend="gpu" does all of it on a graphics processor (device: "cuda", "mps", ...; None takes the first one found).
     views=True also detects again in photos compressed to each other's viewpoint (see views.py). It implies consistent=True.
     """
-    def __init__(self, max_keypoints=8192, model=DEFAULT_MODEL, pool=0, ratio=0.8, votes=2048, threshold=0.004, threads=None, backend=None, consistent=False, views=False):
-        kw = dict(model=model, pool=pool, threshold=threshold, threads=threads or _threads(), backend=backend)
+    def __init__(self, max_keypoints=8192, model=DEFAULT_MODEL, pool=0, ratio=0.8, votes=2048, threshold=0.004, threads=None, backend=None, consistent=False, views=False, device=None):
+        kw = dict(model=model, pool=pool, threshold=threshold, threads=threads or _threads(), backend=backend, device=device)
         self.a, self.b, self.pool, self.ratio, self.votes = DASH(max_keypoints, **kw), DASH(max_keypoints, **kw), pool, ratio, votes
         self.consistent, self.views, self.threads = consistent, views, kw["threads"]
     def match(self, img0, img1, angle=None):
         """gray uint8 images -> (matched points in img0, in img1, info)."""
-        f = (core if self.a.backend == "native" else pure).match_pair
+        f = _module(self.a.backend).match_pair
         img0, img1 = np.ascontiguousarray(img0), np.ascontiguousarray(img1)
         f0, f1, i, j, r, ang, share, maps = f(self.a.e, self.b.e, img0, img1, self.pool, self.ratio, self.votes, angle, self.consistent or self.views)
         out, passes = (f0[0][i, :2], f1[0][j, :2], r), 0
