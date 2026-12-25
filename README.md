@@ -78,8 +78,8 @@ from ssbench.dash import DashPairMatcher   # first: pip install pybind11 && bash
 k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("photo1.jpg", 0))
 ```
 
-The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(backend="gpu")`, with the same accuracy. On an Apple M1 it is at most slightly faster than the C++ version
-(81 ms per pair against 92 at 8192 keypoints). It is written for NVIDIA GPUs too but has never been run on one. See "DASH on a GPU" in `docs/experiments.md`.
+The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(backend="gpu")`, with the same accuracy. Whether it is faster depends on the GPU: at 8192 keypoints, against
+C++ on 8 threads, an A100 takes 58 ms per pair against 96, an Apple M1 81 against 92, an A10 81 against 67 and a T4 145 against 85. See "DASH on a GPU" in `docs/experiments.md`.
 
 `RotationRobustMatcher(steer=False)` uses the full 4-way rotation search instead of steer2.
 
@@ -111,7 +111,7 @@ The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(
 | `src/ssbench/bench_megadepth.py`, `bench_rotated.py`, `bench_synth.py` | the benchmarks |
 | `src/ssbench/finetune.py`, `steerer.py`, `detector.py`, `refine.py`, `diagnose.py` | the experiments |
 | `src/ssbench/dash/` | the DASH feature and `DashPairMatcher` |
-| `src/ssbench/dash/gpu.py`, `metal.py`, `dash.metal`, `scripts/time_gpu.py`, `scripts/check_gpu_accuracy.py` | DASH on an NVIDIA or Apple GPU, its timing, and its accuracy against the C++ version |
+| `src/ssbench/dash/gpu.py`, `metal.py`, `dash.metal`, `scripts/time_gpu.py`, `scripts/check_gpu_accuracy.py`, `scripts/modal_gpu.py` | DASH on an NVIDIA or Apple GPU, its timing, and its accuracy against the C++ version |
 | `src/ssbench/adalam.py`, `bench_adalam.py` | the AdaLAM match filter for any feature, and its benchmark |
 | `src/ssbench/lg_train.py`, `bench_lightglue_dash.py`, `scripts/modal_lightglue.py` | training LightGlue on DASH descriptors, its test, and the job for a rented GPU |
 | `src/ssbench/imc.py`, `docs/imc_protocol.md`, `scripts/run_imc.sh` | the test on unseen photos and the rules fixed before it |

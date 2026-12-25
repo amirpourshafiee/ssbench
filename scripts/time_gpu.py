@@ -33,7 +33,7 @@ if a.root:
     from ssbench.data import find_pairs_file, load_pairs, subsample
     from ssbench.features import load_image
 
-    names = [(p.name0, p.name1) for p in subsample(load_pairs(find_pairs_file(a.root)), a.pairs, 7)]
+    names = [(p.name0, p.name1) for p in subsample(load_pairs(find_pairs_file(a.root)), max(20, a.pairs), 7)[:a.pairs]]
     G = [[cv2.cvtColor(load_image(f"{a.root}/images/{n}", 1600)[0], cv2.COLOR_RGB2GRAY) for n in p] for p in names]
 else:
     G = [[cv2.imread(str(Path(a.photos) / f"{s}{i}.png"), 0) for s in "ab"] for i in range(a.pairs) if (Path(a.photos) / f"a{i}.png").exists()]

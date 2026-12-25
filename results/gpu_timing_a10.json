@@ -1,0 +1,83 @@
+{
+ "device": "cuda",
+ "name": "NVIDIA A10",
+ "torch": "2.15.0+cu132",
+ "threads": 8,
+ "pairs": 20,
+ "results": {
+  "2048 keypoints, upright": {
+   "cpu_ms": 45.1,
+   "gpu_ms": 53.4,
+   "speedup": 0.84,
+   "shared_matches": 0.9945,
+   "mean_matches": [
+    325.6,
+    325.4
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 6.85,
+    "detect": 31.08,
+    "describe": 8.23,
+    "match": 1.65,
+    "adalam": 6.09,
+    "download": 0.35
+   }
+  },
+  "8192 keypoints, upright": {
+   "cpu_ms": 66.6,
+   "gpu_ms": 81.3,
+   "speedup": 0.82,
+   "shared_matches": 0.9952,
+   "mean_matches": [
+    1172.2,
+    1171.3
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 6.96,
+    "detect": 31.4,
+    "describe": 29.53,
+    "match": 6.7,
+    "adalam": 6.84,
+    "download": 0.61
+   }
+  },
+  "8192 keypoints, any rotation": {
+   "cpu_ms": 77.4,
+   "gpu_ms": 100.6,
+   "speedup": 0.77,
+   "shared_matches": 0.9938,
+   "mean_matches": [
+    1175.4,
+    1174.0
+   ]
+  },
+  "2048 keypoints, learned scorer, upright": {
+   "cpu_ms": 61.6,
+   "gpu_ms": 99.0,
+   "speedup": 0.62,
+   "shared_matches": 0.9969,
+   "mean_matches": [
+    355.6,
+    355.4
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 6.98,
+    "detect": 31.51,
+    "score": 52.54,
+    "match": 1.86,
+    "adalam": 6.34,
+    "download": 0.36
+   }
+  },
+  "8192 keypoints, viewpoint correction, upright": {
+   "cpu_ms": 152.9,
+   "gpu_ms": 137.5,
+   "speedup": 1.11,
+   "shared_matches": 0.9697,
+   "mean_matches": [
+    1356.3,
+    1354.3
+   ]
+  }
+ }
+}

@@ -930,7 +930,7 @@ Mean time per pair, MegaDepth-1500 pairs, 8192 upright keypoints, AdaLAM. Intel:
 `src/ssbench/dash/gpu.py` runs the whole pair matcher on a graphics processor through PyTorch: pyramid, detector, orientations, 8-bit descriptors, learned scorer, rotation vote, matching, AdaLAM and
 viewpoint correction. Use `DashPairMatcher(backend="gpu")`; `device="cuda:1"` and so on picks a device. It is never chosen by itself, and it raises an error when there is no GPU.
 
-**On an Apple M1, the only GPU measured, it is at most slightly faster than the C++ version.** Milliseconds per pair, median over 20 MegaDepth-1500 pairs, long side 1600 px, best of 3 (`results/gpu_timing_m1*.json`):
+**It gives the same matches everywhere, but it beats the C++ version clearly only on an A100.** On an Apple M1, milliseconds per pair, median over 20 MegaDepth-1500 pairs, long side 1600 px, best of 3 (`results/gpu_timing_m1*.json`):
 
 | | C++, 4 threads | C++, 8 threads | GPU |
 |---|---|---|---|
@@ -940,7 +940,21 @@ viewpoint correction. Use `DashPairMatcher(backend="gpu")`; `device="cuda:1"` an
 | 2048 keypoints, learned scorer | 83 | 70 | 66 |
 | 8192 keypoints, viewpoint correction | 228 | 186 | 190 |
 
-The M1 has the smallest GPU of Apple's M chips. **NVIDIA (CUDA) has not been run at all**: no speed, and no proof that it works beyond the same operations passing on PyTorch's CPU device.
+The M1 has the smallest GPU of Apple's M chips.
+
+On rented NVIDIA GPUs (Modal, `scripts/modal_gpu.py`), C++ on 8 processor cores of the same machine / GPU, over 20 other pairs of the benchmark (`results/gpu_timing_{t4,a10,a100}.json`). The three machines have
+different processors, so compare within a column:
+
+| | T4 | A10 | A100 |
+|---|---|---|---|
+| 2048 upright keypoints | 54 / 87 | 45 / 53 | 59 / 47 |
+| 8192 upright keypoints | 85 / 145 | 67 / 81 | 96 / 58 |
+| 8192 keypoints, any rotation | 98 / 178 | 77 / 101 | 115 / 72 |
+| 2048 keypoints, learned scorer | 84 / 179 | 62 / 99 | 82 / 64 |
+| 8192 keypoints, viewpoint correction | 187 / 241 | 153 / 138 | 194 / 98 |
+
+CUDA runs the plain PyTorch operations, the form that was five times slower than C++ on the M1 before its kernels were written by hand. The detector alone takes 25 ms of the A100's 58 and 31 of the A10's 81.
+Hand-written CUDA kernels are the obvious next step; how much they gain is not measured.
 
 What it took on the M1 (8192 upright keypoints):
 
@@ -951,14 +965,15 @@ What it took on the M1 (8192 upright keypoints):
 - Dropped: descriptor histograms in on-chip threadgroup memory (4 times slower) and sampling without a buffer (1.7 times slower).
 
 **8-bit descriptors** are stored and moved as 8-bit numbers. PyTorch has no 8-bit matrix product for GPUs, so the dot products use 32-bit floats. Every sum is a whole number below 2^24, which these hold
-exactly, so for the same descriptors the nearest neighbours equal those of `native/match_i8.cpp`, ties included (tested, on the M1 too). Keypoints and descriptors agree with the C++ version closely, not bit for bit.
+exactly, so for the same descriptors the nearest neighbours equal those of `native/match_i8.cpp`, ties included (tested, on the M1 and the NVIDIA GPUs too). Keypoints and descriptors agree with the C++ version closely, not bit for bit.
 
-Pose accuracy on random MegaDepth-1500 pairs, 1600 px, 8192 upright keypoints, AdaLAM, PoseLib at 2.5 px, mean over 5 match orders. These ran on a CPU: the PyTorch operations on its CPU device, the Metal
+Pose accuracy on random MegaDepth-1500 pairs, 1600 px, 8192 upright keypoints, AdaLAM, PoseLib at 2.5 px, mean over 5 match orders. The CUDA row ran on an A10. The others ran on a CPU: the PyTorch operations on its CPU device, the Metal
 kernels compiled as C++ (`tests/metal_shim.py`). On the M1 itself, 99.7% of the matches of the 20 timed pairs were those of the C++ version.
 
 | | pairs | AUC@5 / 10 / 20, C++ | AUC@5 / 10 / 20, GPU version | difference at 5 [95%] | matches in common |
 |---|---|---|---|---|---|
 | PyTorch operations | 200 | 67.7 / 81.5 / 90.4 | 68.2 / 81.8 / 90.6 | +0.5 [-0.1, +1.1] | 99.6% |
+| PyTorch operations, CUDA | 200 | 67.8 / 81.5 / 90.5 | 68.1 / 81.7 / 90.4 | +0.3 [-0.2, +0.9] | 99.7% |
 | Metal kernels | 200 | 67.7 / 81.5 / 90.4 | 67.4 / 81.3 / 90.4 | -0.3 [-0.7, +0.2] | 99.7% |
 | PyTorch operations, viewpoint correction | 60 | 58.9 / 72.2 / 83.0 | 59.2 / 72.2 / 82.9 | +0.3 [-1.0, +1.6] | 96.3% |
 
@@ -966,6 +981,7 @@ The last row uses other pairs. No difference is separable from zero.
 
 ```
 PYTHONPATH=src python scripts/time_gpu.py --root <dir> --out results/gpu_timing.json
+python scripts/modal_gpu.py photos <dir> && modal run scripts/modal_gpu.py      # T4, A10 and A100 at Modal
 PYTHONPATH=src python scripts/check_gpu_accuracy.py --root <dir> --pairs 200 --out results/gpu_accuracy.json      # --views --pairs 60 for the last row; --device cpu without a GPU
 ```
 

@@ -1,0 +1,83 @@
+{
+ "device": "cuda",
+ "name": "Tesla T4",
+ "torch": "2.15.0+cu132",
+ "threads": 8,
+ "pairs": 20,
+ "results": {
+  "2048 keypoints, upright": {
+   "cpu_ms": 53.7,
+   "gpu_ms": 87.4,
+   "speedup": 0.61,
+   "shared_matches": 0.9945,
+   "mean_matches": [
+    325.6,
+    325.4
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 13.11,
+    "detect": 49.4,
+    "describe": 15.41,
+    "match": 1.92,
+    "adalam": 7.39,
+    "download": 0.54
+   }
+  },
+  "8192 keypoints, upright": {
+   "cpu_ms": 85.0,
+   "gpu_ms": 144.9,
+   "speedup": 0.59,
+   "shared_matches": 0.9952,
+   "mean_matches": [
+    1172.2,
+    1171.3
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 13.06,
+    "detect": 49.86,
+    "describe": 58.0,
+    "match": 13.34,
+    "adalam": 9.98,
+    "download": 1.24
+   }
+  },
+  "8192 keypoints, any rotation": {
+   "cpu_ms": 97.7,
+   "gpu_ms": 177.7,
+   "speedup": 0.55,
+   "shared_matches": 0.9938,
+   "mean_matches": [
+    1175.4,
+    1174.0
+   ]
+  },
+  "2048 keypoints, learned scorer, upright": {
+   "cpu_ms": 84.4,
+   "gpu_ms": 178.7,
+   "speedup": 0.47,
+   "shared_matches": 0.9969,
+   "mean_matches": [
+    355.6,
+    355.4
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 13.19,
+    "detect": 49.77,
+    "score": 105.93,
+    "match": 2.0,
+    "adalam": 8.05,
+    "download": 0.54
+   }
+  },
+  "8192 keypoints, viewpoint correction, upright": {
+   "cpu_ms": 187.1,
+   "gpu_ms": 240.8,
+   "speedup": 0.78,
+   "shared_matches": 0.9697,
+   "mean_matches": [
+    1356.3,
+    1354.2
+   ]
+  }
+ }
+}
