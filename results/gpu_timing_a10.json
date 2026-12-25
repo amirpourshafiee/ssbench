@@ -6,77 +6,77 @@
  "pairs": 20,
  "results": {
   "2048 keypoints, upright": {
-   "cpu_ms": 45.1,
-   "gpu_ms": 53.4,
-   "speedup": 0.84,
-   "shared_matches": 0.9945,
+   "cpu_ms": 45.7,
+   "gpu_ms": 14.8,
+   "speedup": 3.09,
+   "shared_matches": 0.9973,
    "mean_matches": [
     325.6,
-    325.4
+    325.8
    ],
    "gpu_stages_ms": {
-    "pyramid": 6.85,
-    "detect": 31.08,
-    "describe": 8.23,
-    "match": 1.65,
-    "adalam": 6.09,
-    "download": 0.35
+    "pyramid": 3.09,
+    "detect": 3.0,
+    "describe": 1.29,
+    "match": 1.29,
+    "adalam": 5.78,
+    "download": 0.31
    }
   },
   "8192 keypoints, upright": {
-   "cpu_ms": 66.6,
-   "gpu_ms": 81.3,
-   "speedup": 0.82,
-   "shared_matches": 0.9952,
+   "cpu_ms": 77.3,
+   "gpu_ms": 19.9,
+   "speedup": 3.89,
+   "shared_matches": 0.9957,
    "mean_matches": [
     1172.2,
-    1171.3
+    1170.8
    ],
    "gpu_stages_ms": {
-    "pyramid": 6.96,
-    "detect": 31.4,
-    "describe": 29.53,
-    "match": 6.7,
-    "adalam": 6.84,
-    "download": 0.61
+    "pyramid": 3.13,
+    "detect": 3.08,
+    "describe": 3.35,
+    "match": 3.36,
+    "adalam": 6.48,
+    "download": 0.52
    }
   },
   "8192 keypoints, any rotation": {
-   "cpu_ms": 77.4,
-   "gpu_ms": 100.6,
-   "speedup": 0.77,
-   "shared_matches": 0.9938,
+   "cpu_ms": 86.1,
+   "gpu_ms": 24.1,
+   "speedup": 3.57,
+   "shared_matches": 0.9966,
    "mean_matches": [
     1175.4,
-    1174.0
+    1175.0
    ]
   },
   "2048 keypoints, learned scorer, upright": {
-   "cpu_ms": 61.6,
-   "gpu_ms": 99.0,
-   "speedup": 0.62,
-   "shared_matches": 0.9969,
+   "cpu_ms": 71.4,
+   "gpu_ms": 17.9,
+   "speedup": 3.98,
+   "shared_matches": 0.9981,
    "mean_matches": [
     355.6,
-    355.4
+    355.6
    ],
    "gpu_stages_ms": {
-    "pyramid": 6.98,
-    "detect": 31.51,
-    "score": 52.54,
-    "match": 1.86,
-    "adalam": 6.34,
-    "download": 0.36
+    "pyramid": 3.09,
+    "detect": 2.96,
+    "score": 4.55,
+    "match": 1.23,
+    "adalam": 5.83,
+    "download": 0.31
    }
   },
   "8192 keypoints, viewpoint correction, upright": {
-   "cpu_ms": 152.9,
-   "gpu_ms": 137.5,
-   "speedup": 1.11,
-   "shared_matches": 0.9697,
+   "cpu_ms": 162.3,
+   "gpu_ms": 41.2,
+   "speedup": 3.94,
+   "shared_matches": 0.9701,
    "mean_matches": [
     1356.3,
-    1354.3
+    1354.2
    ]
   }
  }

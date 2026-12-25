@@ -1,7 +1,7 @@
 """The GPU version of DASH against the C++ one, on every device this machine has.
 
 "cpu" runs the PyTorch operations on PyTorch's CPU device, and "metal kernels" the hand-written Metal programs compiled as C++ (metal_shim.py). Both check
-the algorithm, not the hardware. On a Mac, "mps" is the real thing, and "mps, plain" the PyTorch operations on the same GPU.
+the algorithm, not the hardware. On a machine with a GPU, "mps" or "cuda" is the real thing, and "plain" the PyTorch operations on the same GPU.
 """
 from pathlib import Path
 
@@ -16,27 +16,27 @@ from test_views import axis_squeeze, correct, planar_matches, texture, tilted
 
 from ssbench import adalam, native
 from ssbench.dash import DASH, MODEL_3D, DashPairMatcher, gpu
-from ssbench.dash import metal
+from ssbench.dash import kernels as K
 from ssbench.dash import views as V
 
-DEVICES = ["cpu", "metal kernels"] + ["cuda"] * torch.cuda.is_available() + ["mps", "mps, plain"] * torch.backends.mps.is_available()
+DEVICES = ["cpu", "metal kernels"] + ["cuda", "cuda, plain"] * torch.cuda.is_available() + ["mps", "mps, plain"] * torch.backends.mps.is_available()
 pytestmark = [pytest.mark.skipif(native.core is None, reason="C++ extension not built"), pytest.mark.parametrize("dev", DEVICES, indirect=True)]
 
 
 @pytest.fixture(scope="session")
 def kernels(tmp_path_factory):
-    return Library((Path(metal.__file__).parent / "dash.metal").read_text(), tmp_path_factory.mktemp("metal"))
+    return Library((Path(K.__file__).parent / "dash.metal").read_text(), tmp_path_factory.mktemp("metal"))
 
 
 @pytest.fixture
 def dev(request, monkeypatch):
     if request.param == "metal kernels":
         lib = request.getfixturevalue("kernels")
-        monkeypatch.setattr(metal, "library", lambda: lib)
-        monkeypatch.setattr(metal, "wanted", lambda device: True)
+        monkeypatch.setattr(K, "library", lambda device: lib)
+        monkeypatch.setattr(K, "wanted", lambda device: True)
         return "cpu"
     if "plain" in request.param:
-        monkeypatch.setenv("SSBENCH_METAL", "0")
+        monkeypatch.setenv("SSBENCH_KERNELS", "0")
     return request.param.split(",")[0]
 
 
@@ -178,9 +178,9 @@ def test_adalam_agrees_with_cpp(dev, precision, seed, extra, cells, monkeypatch)
 
 
 def test_too_many_keypoints_are_reported(dev, monkeypatch):
-    monkeypatch.setattr(metal, "CAPACITY", 50)
+    monkeypatch.setattr(K, "CAPACITY", 50)
     f = DASH(0, backend="gpu", device=dev)
-    if isinstance(f.e, metal.Extractor):
+    if isinstance(f.e, K.Extractor):
         with pytest.raises(RuntimeError, match="Raise the threshold"):
             f.detect(scene())
 
@@ -282,3 +282,34 @@ def test_timing_has_every_stage(dev):
     m.match(scene(), scene())
     assert set(m.a.timing()) == {"pyramid", "detect", "rotation", "describe", "match", "adalam", "download"}
     assert all(v > 0 for v in m.a.timing().values())
+
+
+def test_kernels_run_on_a_gpu(dev, request):
+    """The kernels must not fall back to plain PyTorch unnoticed."""
+    if dev != "cpu" and "plain" not in request.node.callspec.id:
+        assert K.wanted(torch.device(dev)) and isinstance(DASH(backend="gpu", device=dev).e, K.Extractor)
+
+
+def test_kernels_compile_for_nvidia(dev):
+    """NVRTC compiles without a GPU, so this runs wherever it is installed (pip install nvidia-cuda-nvrtc)."""
+    from ssbench.dash import cuda
+
+    try:
+        cuda._nvrtc()
+    except OSError:
+        pytest.skip("no NVRTC")
+    code, found = cuda.translate((Path(K.__file__).parent / "dash.metal").read_text())
+    assert len(found) == 10 and len(cuda.compile_cuda(code, "sm_75")) > 1000
+    with pytest.raises(RuntimeError, match="error"):
+        cuda.compile_cuda(code + " nonsense", "sm_75")
+
+
+def test_without_a_compiler_plain_pytorch_takes_over(monkeypatch, dev):
+    def broken(device):
+        raise RuntimeError("no compiler")
+
+    K._works.cache_clear()
+    monkeypatch.setattr(K, "library", broken)
+    with pytest.warns(UserWarning, match="slower PyTorch"):
+        assert not K._works(torch.device("cpu"))
+    K._works.cache_clear()

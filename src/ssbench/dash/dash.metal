@@ -1,4 +1,4 @@
-// The heavy stages of DASH as Metal compute kernels, used by metal.py. PyTorch alone runs every small step as its own pass over
+// The heavy stages of DASH as Metal compute kernels, used by kernels.py; cuda.py translates them for NVIDIA. PyTorch alone runs every small step as its own pass over
 // memory, which made an M1 five times slower than the C++ version; each kernel here does a whole stage in one or two passes.
 // The formulas are those of native/dash.cpp. tests/metal_shim.py compiles this same file as C++, to test it without a Mac.
 #include <metal_stdlib>

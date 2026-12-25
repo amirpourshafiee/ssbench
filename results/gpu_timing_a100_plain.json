@@ -1,0 +1,83 @@
+{
+ "device": "cuda",
+ "name": "NVIDIA A100-SXM4-40GB",
+ "torch": "2.15.0+cu132",
+ "threads": 8,
+ "pairs": 20,
+ "results": {
+  "2048 keypoints, upright": {
+   "cpu_ms": 58.6,
+   "gpu_ms": 47.4,
+   "speedup": 1.24,
+   "shared_matches": 0.995,
+   "mean_matches": [
+    325.6,
+    325.4
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 5.66,
+    "detect": 24.94,
+    "describe": 7.98,
+    "match": 1.87,
+    "adalam": 6.75,
+    "download": 0.42
+   }
+  },
+  "8192 keypoints, upright": {
+   "cpu_ms": 95.8,
+   "gpu_ms": 57.9,
+   "speedup": 1.66,
+   "shared_matches": 0.9957,
+   "mean_matches": [
+    1173.2,
+    1171.3
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 5.78,
+    "detect": 24.95,
+    "describe": 15.56,
+    "match": 3.74,
+    "adalam": 7.12,
+    "download": 0.59
+   }
+  },
+  "8192 keypoints, any rotation": {
+   "cpu_ms": 115.0,
+   "gpu_ms": 72.2,
+   "speedup": 1.59,
+   "shared_matches": 0.9944,
+   "mean_matches": [
+    1175.5,
+    1174.0
+   ]
+  },
+  "2048 keypoints, learned scorer, upright": {
+   "cpu_ms": 82.0,
+   "gpu_ms": 63.6,
+   "speedup": 1.29,
+   "shared_matches": 0.9968,
+   "mean_matches": [
+    355.6,
+    355.4
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 5.72,
+    "detect": 25.01,
+    "score": 25.88,
+    "match": 1.86,
+    "adalam": 6.8,
+    "download": 0.43
+   }
+  },
+  "8192 keypoints, viewpoint correction, upright": {
+   "cpu_ms": 194.1,
+   "gpu_ms": 98.1,
+   "speedup": 1.98,
+   "shared_matches": 0.9719,
+   "mean_matches": [
+    1356.2,
+    1354.2
+   ]
+  }
+ }
+}

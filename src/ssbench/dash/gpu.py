@@ -3,7 +3,7 @@
 The same algorithm as native/dash.cpp, stage by stage: pyramid, detector, orientations, descriptors, keypoint scorer, rotation vote,
 matching of 8-bit descriptors and the AdaLAM filter. Everything stays on the device from the photo to the matches.
 
-On Metal the heaviest stages run as hand-written kernels instead (metal.py, dash.metal), and AdaLAM runs in C++ where that is built.
+The heaviest stages run as hand-written kernels instead (kernels.py, dash.metal), and on Metal AdaLAM runs in C++ where that is built.
 
 How it differs in form from the C++:
 - All pyramid levels live in one flat buffer, so keypoints of every octave are refined and sampled in one step, not level by level.
@@ -487,11 +487,13 @@ class TorchExtractor:
 
 
 def Extractor(device=None):
-    """The extractor for a device: hand-written kernels on Metal, PyTorch operations elsewhere."""
-    from . import metal
+    """The extractor for a device: hand-written kernels on Metal and CUDA, PyTorch operations elsewhere."""
+    from . import kernels
 
     dev = pick_device(device)
-    return metal.Extractor(dev) if metal.wanted(dev) else TorchExtractor(dev)
+    if dev.type != "cpu" and dev.index is None:
+        dev = torch.device(dev.type, torch.cuda.current_device() if dev.type == "cuda" else 0)  # as tensors report it
+    return kernels.Extractor(dev) if kernels.wanted(dev) else TorchExtractor(dev)
 
 
 # ---- matching
@@ -500,10 +502,10 @@ def _nearest(a, b, norm2=0.0):
 
     a and b are 8-bit (or whole-number) descriptors. Vectors of up to 256 dimensions give exact results: no sum reaches 2^24.
     """
-    from . import metal
+    from . import kernels
 
-    if metal.wanted(a.device):
-        return metal.nearest(a, b, norm2)
+    if kernels.wanted(a.device):
+        return kernels.nearest(a, b, norm2)
     na, nb, dev = len(a), len(b), a.device
     a, b = a.float(), b.float()
     sa, sb = ((a * a).sum(1), (b * b).sum(1)) if not norm2 > 0 else (torch.full((na,), float(norm2), device=dev), torch.full((nb,), float(norm2), device=dev))

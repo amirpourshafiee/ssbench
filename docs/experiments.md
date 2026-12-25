@@ -930,7 +930,21 @@ Mean time per pair, MegaDepth-1500 pairs, 8192 upright keypoints, AdaLAM. Intel:
 `src/ssbench/dash/gpu.py` runs the whole pair matcher on a graphics processor through PyTorch: pyramid, detector, orientations, 8-bit descriptors, learned scorer, rotation vote, matching, AdaLAM and
 viewpoint correction. Use `DashPairMatcher(backend="gpu")`; `device="cuda:1"` and so on picks a device. It is never chosen by itself, and it raises an error when there is no GPU.
 
-**It gives the same matches everywhere, but it beats the C++ version clearly only on an A100.** On an Apple M1, milliseconds per pair, median over 20 MegaDepth-1500 pairs, long side 1600 px, best of 3 (`results/gpu_timing_m1*.json`):
+**It gives the same accuracy as the C++ version and is 2 to 5 times faster on the three NVIDIA GPUs tried, but at most slightly faster on an Apple M1.** Milliseconds per pair, median over 20 MegaDepth-1500 pairs,
+long side 1600 px, best of 3. NVIDIA GPUs rented at Modal (`scripts/modal_gpu.py`), C++ on 8 processor cores of the same machine / GPU (`results/gpu_timing_{t4,a10,a100}.json`). The machines have
+different processors, so compare within a column:
+
+| | T4 | A10 | A100 |
+|---|---|---|---|
+| 2048 upright keypoints | 57 / 23 | 46 / 15 | 70 / 17 |
+| 8192 upright keypoints | 96 / 40 | 77 / 20 | 104 / 21 |
+| 8192 keypoints, any rotation | 101 / 45 | 86 / 24 | 120 / 26 |
+| 2048 keypoints, learned scorer | 85 / 35 | 71 / 18 | 77 / 20 |
+| 8192 keypoints, viewpoint correction | 189 / 85 | 162 / 41 | 204 / 43 |
+
+The A100 gains nothing over the A10: AdaLAM, which is still many small PyTorch steps, takes about 7 ms on both, a third of the total.
+
+Apple M1, 20 other pairs of the benchmark (`results/gpu_timing_m1*.json`):
 
 | | C++, 4 threads | C++, 8 threads | GPU |
 |---|---|---|---|
@@ -942,27 +956,14 @@ viewpoint correction. Use `DashPairMatcher(backend="gpu")`; `device="cuda:1"` an
 
 The M1 has the smallest GPU of Apple's M chips.
 
-On rented NVIDIA GPUs (Modal, `scripts/modal_gpu.py`), C++ on 8 processor cores of the same machine / GPU, over 20 other pairs of the benchmark (`results/gpu_timing_{t4,a10,a100}.json`). The three machines have
-different processors, so compare within a column:
+What it took (8192 upright keypoints):
 
-| | T4 | A10 | A100 |
-|---|---|---|---|
-| 2048 upright keypoints | 54 / 87 | 45 / 53 | 59 / 47 |
-| 8192 upright keypoints | 85 / 145 | 67 / 81 | 96 / 58 |
-| 8192 keypoints, any rotation | 98 / 178 | 77 / 101 | 115 / 72 |
-| 2048 keypoints, learned scorer | 84 / 179 | 62 / 99 | 82 / 64 |
-| 8192 keypoints, viewpoint correction | 187 / 241 | 153 / 138 | 194 / 98 |
-
-CUDA runs the plain PyTorch operations, the form that was five times slower than C++ on the M1 before its kernels were written by hand. The detector alone takes 25 ms of the A100's 58 and 31 of the A10's 81.
-Hand-written CUDA kernels are the obvious next step; how much they gain is not measured.
-
-What it took on the M1 (8192 upright keypoints):
-
-- Plain PyTorch operations needed 511 ms, five times the C++ version, because every small step is its own pass over the pyramid's memory. `dash.metal` does each heavy stage in one or two passes: 92 ms.
-  CUDA still uses the plain operations.
-- Comparing in blocks of 8 made the search for the best match in a row 2.5 times faster (6.0 to 2.5 ms per 4412 x 4974 products), with identical results.
+- On the M1, plain PyTorch operations needed 511 ms, five times the C++ version, because every small step is its own pass over the pyramid's memory. `dash.metal` does each heavy stage in one or two passes: 92 ms.
+- The same file runs on NVIDIA GPUs: `cuda.py` translates it and compiles it when first used (about a second), with the compiler that comes with PyTorch. Plain operations against kernels: T4 145 / 40 ms, A10 81 / 20,
+  A100 58 / 21 (`results/gpu_timing_*_plain.json`). Without that compiler, a warning says that the plain operations are used. `SSBENCH_KERNELS=0` asks for them.
+- Comparing in blocks of 8 made the search for the best match in a row 2.5 times faster on the M1 (6.0 to 2.5 ms per 4412 x 4974 products), with identical results.
 - Two stages are faster on the processor and run there on Apple chips: AdaLAM, in C++, and the photo compression of viewpoint correction, in OpenCV (3 to 6 ms against 18).
-- Dropped: descriptor histograms in on-chip threadgroup memory (4 times slower) and sampling without a buffer (1.7 times slower).
+- Dropped after timing on the M1: descriptor histograms in on-chip threadgroup memory (4 times slower) and sampling without a buffer (1.7 times slower).
 
 **8-bit descriptors** are stored and moved as 8-bit numbers. PyTorch has no 8-bit matrix product for GPUs, so the dot products use 32-bit floats. Every sum is a whole number below 2^24, which these hold
 exactly, so for the same descriptors the nearest neighbours equal those of `native/match_i8.cpp`, ties included (tested, on the M1 and the NVIDIA GPUs too). Keypoints and descriptors agree with the C++ version closely, not bit for bit.
@@ -973,7 +974,7 @@ kernels compiled as C++ (`tests/metal_shim.py`). On the M1 itself, 99.7% of the 
 | | pairs | AUC@5 / 10 / 20, C++ | AUC@5 / 10 / 20, GPU version | difference at 5 [95%] | matches in common |
 |---|---|---|---|---|---|
 | PyTorch operations | 200 | 67.7 / 81.5 / 90.4 | 68.2 / 81.8 / 90.6 | +0.5 [-0.1, +1.1] | 99.6% |
-| PyTorch operations, CUDA | 200 | 67.8 / 81.5 / 90.5 | 68.1 / 81.7 / 90.4 | +0.3 [-0.2, +0.9] | 99.7% |
+| CUDA kernels | 200 | 67.8 / 81.5 / 90.5 | 67.9 / 81.6 / 90.5 | +0.1 [-0.4, +0.6] | 99.7% |
 | Metal kernels | 200 | 67.7 / 81.5 / 90.4 | 67.4 / 81.3 / 90.4 | -0.3 [-0.7, +0.2] | 99.7% |
 | PyTorch operations, viewpoint correction | 60 | 58.9 / 72.2 / 83.0 | 59.2 / 72.2 / 82.9 | +0.3 [-1.0, +1.6] | 96.3% |
 
