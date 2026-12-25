@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .metrics import pose_auc
+from .metrics import pose_auc, resampled_auc
 
 THRESHOLDS = (5, 10, 20)
 
@@ -74,10 +74,8 @@ def paired_bootstrap_diff(err_a, err_b, t: float = 5.0, n_boot: int = 2000, seed
     a, b = np.asarray(err_a, dtype=float), np.asarray(err_b, dtype=float)
     assert len(a) == len(b)
     rng = np.random.default_rng(seed)
-    diffs = np.empty(n_boot)
-    for i in range(n_boot):
-        idx = rng.integers(0, len(a), len(a))
-        diffs[i] = pose_auc(a[idx], (t,))[0] - pose_auc(b[idx], (t,))[0]
+    idx = np.stack([rng.integers(0, len(a), len(a)) for _ in range(n_boot)])
+    diffs = resampled_auc(a, idx, (t,))[:, 0] - resampled_auc(b, idx, (t,))[:, 0]
     point = pose_auc(a, (t,))[0] - pose_auc(b, (t,))[0]
     return float(point), float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))
 

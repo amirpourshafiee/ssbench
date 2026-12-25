@@ -5,7 +5,7 @@ rootsift : same detections, descriptor L1-normalized then square-rooted (Arandje
 disk     : learned detector and descriptor (kornia port of DISK, trained with reinforcement learning on MegaDepth).
 aliked   : learned detector and descriptor (kornia port of ALIKED, n16 variant, differentiable keypoint detection).
 dash     : det-Hessian detector on an aliasing-safe pyramid, gradient histograms at 3 support sizes, learned linear projection
-           (C++, needs scripts/build_dash.sh). dash_rootsift: DASH keypoints with RootSIFT descriptors, usable by LightGlue-SIFT.
+           (C++ through scripts/build_native.sh, else a slow NumPy version). dash_rootsift: DASH keypoints with RootSIFT descriptors, usable by LightGlue-SIFT.
 """
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ class DashExtractor:
     name = "dash"
 
     def __init__(self, max_kpts: int = 2048, threshold: float = 0.004, upright: bool = False, trained_3d: bool = False):
-        from .dash import DASH, DEFAULT_MODEL, MODEL_3D  # imported here so the rest of ssbench works without the compiled extension
+        from .dash import DASH, DEFAULT_MODEL, MODEL_3D
 
         self.max_kpts = max_kpts
         self.name = "dash3d" if trained_3d else "dash_upright" if upright else self.name
@@ -352,6 +352,10 @@ def get_extractor(name: str, max_kpts: int = 2048):
     if name.startswith("alikedft_"):  # our fine-tuned weights: $SSBENCH_CKPT_DIR/<tag>.pt, default ./checkpoints
         tag = name[len("alikedft_"):]
         return AlikedExtractor(max_kpts, checkpoint=Path(os.environ.get("SSBENCH_CKPT_DIR", "checkpoints")) / f"{tag}.pt", name=name)
+    if name in ("xfeat", "xfeat_star"):  # the authors' code: see xfeat.py
+        from .xfeat import XFeatExtractor
+
+        return XFeatExtractor(max_kpts, dense=name == "xfeat_star")
     if name == "keynet":
         return KeyNetAffNetHardNetExtractor(max_kpts)
     if name == "dedode":

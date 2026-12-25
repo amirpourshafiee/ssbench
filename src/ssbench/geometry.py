@@ -10,6 +10,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from .native import core, threads
+
 # RANSAC: Random Sample Consensus. MAGSAC++: Marginalizing Sample Consensus (OpenCV USAC_MAGSAC).
 ESTIMATORS = {"ransac": cv2.RANSAC, "magsac": cv2.USAC_MAGSAC}
 
@@ -83,3 +85,16 @@ def pair_pose_error(T_0to1, kpts0, kpts1, K0, K1, thresh_px=1.0, method="magsac"
     R, t, _ = est
     err_t, err_R = relative_pose_error(T_0to1, R, t)
     return max(err_t, err_R)
+
+
+def nearest_points(a: np.ndarray, b: np.ndarray):
+    """Nearest neighbours between two non-empty 2-D point sets: (index in b for each a, index in a for each b, distance for each a)."""
+    if core is None:
+        return nearest_points_py(a, b)
+    return core.nearest_2d(a, b, threads())
+
+
+def nearest_points_py(a, b):
+    d = np.linalg.norm(np.asarray(a, np.float64)[:, None] - np.asarray(b, np.float64)[None], axis=2)
+    j = d.argmin(1)
+    return j, d.argmin(0), d[np.arange(len(j)), j]

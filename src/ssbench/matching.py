@@ -6,10 +6,21 @@ import numpy as np
 import torch
 
 from .features import Features
+from .native import core, threads
 
 
 def match_ratio_mnn(desc0: np.ndarray, desc1: np.ndarray, ratio: float = 0.8, mutual: bool = True) -> np.ndarray:
     """Nearest neighbour matching with a ratio test and an optional mutual check. Returns (M, 2) index pairs."""
+    if core is None:
+        return match_ratio_mnn_py(desc0, desc1, ratio, mutual)
+    if len(desc0) == 0 or len(desc1) < 2:
+        return np.zeros((0, 2), dtype=np.int64)
+    i, j, _ = core.match_ratio(desc0, desc1, ratio, mutual, threads=threads())
+    return np.stack([i, j], axis=1).astype(np.int64)
+
+
+def match_ratio_mnn_py(desc0, desc1, ratio=0.8, mutual=True):
+    """PyTorch version of match_ratio_mnn."""
     if len(desc0) == 0 or len(desc1) < 2:
         return np.zeros((0, 2), dtype=np.int64)
     d0, d1 = torch.from_numpy(desc0), torch.from_numpy(desc1)
@@ -22,6 +33,38 @@ def match_ratio_mnn(desc0: np.ndarray, desc1: np.ndarray, ratio: float = 0.8, mu
         keep &= nn10[nn01] == torch.arange(len(d0))
     idx0 = torch.nonzero(keep).squeeze(1)
     return torch.stack([idx0, nn01[idx0]], dim=1).numpy().astype(np.int64)
+
+
+def match_kinds(a, b, ratio, kind_a=None, kind_b=None, norm2=0.0, n_threads=None):
+    """Mutual matches restricted to keypoints of equal kind. norm2 > 0 says every descriptor has that squared norm.
+    Returns (indices in a, indices in b, distance ratios)."""
+    if core is None:
+        return match_kinds_py(a, b, ratio, kind_a, kind_b, norm2)
+    return core.match_ratio(a, b, ratio, True, kind_a, kind_b, norm2, n_threads or threads())
+
+
+def match_kinds_py(a, b, ratio, kind_a=None, kind_b=None, norm2=0.0):
+    a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
+    ka, kb = (np.zeros(len(a), int), np.zeros(len(b), int)) if kind_a is None or kind_b is None else (np.asarray(kind_a), np.asarray(kind_b))
+    I, J, R = [], [], []
+    for g in np.unique(ka):
+        p, q = np.nonzero(ka == g)[0], np.nonzero(kb == g)[0]
+        if len(p) == 0 or len(q) < 2:
+            continue
+        x, y = a[p], b[q]
+        na, nb = (norm2, norm2) if norm2 > 0 else ((x * x).sum(1)[:, None], (y * y).sum(1)[None])
+        d = np.maximum(na + nb - 2 * (x @ y.T), 0)
+        j = d.argmin(1)
+        two = np.sqrt(np.partition(d, 1, axis=1)[:, :2])
+        ok = (d.argmin(0)[j] == np.arange(len(p))) & (two[:, 0] < ratio * two[:, 1])
+        I.append(p[ok])
+        J.append(q[j[ok]])
+        R.append(two[ok, 0] / two[ok, 1])
+    if not I:
+        return np.zeros(0, int), np.zeros(0, int), np.zeros(0, np.float32)
+    I, J, R = map(np.concatenate, (I, J, R))
+    o = np.argsort(I)
+    return I[o], J[o], R[o].astype(np.float32)
 
 
 def lightglue_family(extractor_name: str):

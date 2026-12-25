@@ -1,4 +1,4 @@
-# ssbench experiment log: eight rounds, with every table
+# ssbench experiment log: nine rounds, with every table
 
 This is the full record behind the [front-page README](../README.md): methods, every result table, failed attempts, and the commands that reproduce them. Paths are relative to the repository root unless they are links.
 
@@ -617,7 +617,7 @@ Reports: `results/md1500_full_1600_dash_report.md`, `results/rot_md_fresh_dash_r
 
 ## Round eight: closing the gap to ALIKED
 
-A diagnosis on 180 pairs (1024 px) came first. ALIKED's descriptor on DASH keypoints scored no better than DASH's own (46.0 against 47.3), so the gap was in which keypoints are kept, not in how they are described.
+A diagnosis on 180 pairs (1024 px) came first. ALIKED's descriptor on DASH keypoints scored no better than DASH's own (46.0 against 47.3), which I read as a gap in which keypoints are kept. That reading is weak: ALIKED's descriptor was only ever trained on its own keypoints.
 Dropping orientation and raising the budget both helped. Three changes were then tested in full:
 
 1. **`dash_upright`**: no orientation. It assumes upright photos, as ALIKED does, and gives up rotation invariance.
@@ -648,8 +648,261 @@ ScanNet-1500 (indoor) was scored once at the end and influenced no choice. Every
 | DASH 3D-trained, 2048 | 58 ms | 29 ms | 0.15 s |
 | ALIKED, 2048 | 2462 ms | 30 ms | 5.0 s |
 
+**Correction: match order matters.** MAGSAC++ samples matches by index, so reordering the same matches changes the score, by a standard deviation of 0.3 to 0.8 points on 1500 pairs.
+The tables above use one order. Averaged over 5 shuffled orders, the leads over ALIKED shrink: MegaDepth best against best +3.1 [+2.2, +4.2] (57.8 against 54.7), MegaDepth at 2048 +1.1 [-0.0, +2.2],
+ScanNet +1.9 [+1.1, +2.8] (13.9 against 12.0). Use these. The effect is larger on the 60-pair rotation tables of earlier rounds, which were not re-run. See `results/match_order.md`.
+
 Caveats: MegaDepth-1500 informed the upright and budget choices, so ScanNet is the clean test. ALIKED's 2048 and default-threshold 8192 rows here are cut from one low-threshold extraction; its 2048 score (54.9) is close to the 54.6 stored in the full run.
 Reports: `results/dash3d_report.md`, `results/dash3d_timing.json`.
+
+## Round nine: one rotation per photo pair, and a C++ core
+
+**One rotation per pair** (`DashPairMatcher`). Upright DASH beats rotation-invariant DASH, but only on upright photos. Two photos differ by roughly one in-plane rotation, so it is enough to find that one angle:
+match the 2048 strongest keypoints with per-keypoint orientations, let the angle differences vote, then describe the first photo at 0 and the second at the voted angle.
+All 1500 MegaDepth pairs, second photo turned by a random angle, mean over 3 match orders:
+
+| DASH, AUC@5 | second photo turned | second photo as taken |
+|---|---|---|
+| one orientation per keypoint, 8192 | 56.7 | not run |
+| **one rotation per pair, 8192** | **58.4** | 57.7 |
+| assumed upright, 8192 | not run | 57.5 |
+| one orientation per keypoint, 2048 | 46.9 | not run |
+| **one rotation per pair, 3D-trained, 2048** | **55.3** | not run |
+| assumed upright, 3D-trained, 2048 | not run | 55.3 |
+
+- Against one orientation per keypoint: +8.4 [+7.1, +9.7] at 2048, +1.7 [+0.8, +2.5] at 8192.
+- Turned photos cost nothing measurable: +0.0 [-0.9, +0.9] at 2048 against upright photos. On photos that are upright anyway, finding the angle costs nothing either: +0.2 [-0.6, +1.0].
+- The voted angle is within 15 degrees of the true turn on 99.3% of pairs, and does as well as being told the turn (+0.6 [-0.2, +1.5]).
+- The turn is a pure in-plane rotation of one photo. ALIKED was not run on these 1500 turned pairs. MegaDepth-1500 informed earlier DASH choices. Report: `results/pair_rotation_report.md`.
+
+**C++ core** (`native/`, `src/ssbench/_native`). Profiling chose what to port. Pose estimation was already C++ in OpenCV and the networks already run in PyTorch, so they were left alone.
+Every ported function keeps its Python version, used when the extension is not built or `SSBENCH_NATIVE=0`, and tests hold the two together. DASH itself now has a NumPy version (`dash/pure.py`).
+2 CPU cores:
+
+| | Python | C++ | |
+|---|---|---|---|
+| ratio matching, 2048 x 2048 | 28 ms | 6.3 ms | 4.5x |
+| ratio matching, 8192 x 8192 | 485 ms | 108.8 ms | 4.5x |
+| match refinement, 700 matches | 80 ms | 5.3 ms | 15x |
+| bootstrap, 2000 x 1500 errors | 138 ms | 19.7 ms | 7.0x |
+| nearest points, 2048 x 2048 | 117 ms | 3.3 ms | 36x |
+| point spreading (ANMS), 8000 | 299 ms | 2.6 ms | 117x |
+| crowding counts, 8000 | 26 ms | 2.6 ms | 10.0x |
+| whole DASH pair, 8192 keypoints, 1600 px | 680 ms (C++ features, PyTorch matching) | 215 ms, or 243 ms with the rotation search | 3.2x |
+
+ARM: the AVX2 code builds for Apple silicon and ARM Linux through SIMDe, with a hand-written NEON loop for matching (the translated one was slower than PyTorch).
+All 286 tests pass on GitHub's Linux x86, Linux ARM and Apple silicon machines with PyTorch 2.15, and 233 pass with 53 skipped when the core is switched off. On the Mac, matching 8192 x 8192 takes 108 ms against 402 ms in PyTorch, and refinement 5 ms against 129 ms. These are single runs on shared machines.
+
+## Round ten: a local consistency filter (AdaLAM)
+
+The ratio test judges each match alone. AdaLAM (Cavalli et al., ECCV 2020) asks whether the matches around a confident one follow one local affine map, so good matches with a poor ratio survive.
+It has no learned weights. `src/ssbench/adalam.py`, C++ and NumPy versions; on 50 real pairs both kept exactly the matches that kornia's version keeps, and C++ was 4 to 5 times faster than kornia.
+
+**Choices.** 200 pairs of scene 0015, 8 variants. No setting beat the published ones by more than noise, so they are kept. Requiring kept matches to be mutual was best or close to best for every feature, so all features use that.
+The ratio threshold per feature also comes from these pairs. Everything below is a mean over 3 match orders.
+
+| AUC@5 | ratio test | AdaLAM | gain [95%] |
+|---|---|---|---|
+| **MegaDepth-1500, all pairs** | | | |
+| DASH upright, 8192 | 58.1 | **60.9** | +2.8 [+2.0, +3.7] |
+| DASH 3D-trained, 2048 | 56.2 | 57.0 | +0.9 [-0.2, +1.9] |
+| ALIKED, 2048 | 54.5 | 54.8 | +0.2 [-0.6, +1.1] |
+| RootSIFT, 2048 | 40.8 | 44.4 | +3.5 [+2.5, +4.6] |
+| **MegaDepth scene 0022 only (900 pairs, used for no choice in this round)** | | | |
+| DASH upright, 8192 | 52.9 | **55.6** | +2.8 [+1.5, +3.9] |
+| ALIKED, 2048 | 47.3 | 46.5 | -0.8 [-2.0, +0.4] |
+| ALIKED, low threshold, 8192 | 46.4 | 45.4 | -1.0 [-2.2, +0.2] |
+| **ScanNet-1500 (used for no choice)** | | | |
+| DASH upright, 2048 | 13.9 | **14.7** | +0.7 [-0.1, +1.5] |
+| DASH 3D-trained, 2048 | 13.6 | 13.8 | +0.2 [-0.5, +1.0] |
+| ALIKED, 2048 | 12.0 | 8.3 | -3.7 [-4.4, -2.9] |
+| RootSIFT, 2048 | 11.1 | 10.3 | -0.8 [-1.5, -0.0] |
+
+- DASH with AdaLAM against ALIKED's best score under any setting tried (picked on the test pairs, which favours ALIKED): +6.1 [+4.9, +7.2] on MegaDepth-1500, +2.7 [+1.7, +3.6] on ScanNet-1500.
+- **The filter needs many matches.** The clear gains are for DASH at 8192 keypoints and RootSIFT outdoors. Indoors at 640 px, with a median of 44 ALIKED matches, it removes too many. A looser fallback (ratio 0.9 when fewer than 8 survive) only moved ALIKED from 8.3 to 8.6.
+- In the shipped matcher (`DashPairMatcher(consistent=True)`, second photo turned at random, 1500 pairs): 58.4 to 60.5 at 8192 (+2.1 [+1.1, +3.0]) and 55.3 to 57.5 at 2048 with the 3D-trained model (+2.1 [+1.2, +3.1]).
+- That 2048 gain is larger than the +0.9 above on cached features. The two differ in the turn, in matching by blob sign, and in the filter's input, and I did not separate these.
+- Cost on 2 cores at 8192 keypoints: a pair goes from 195 to 210 ms. The filter alone, on 8192 synthetic matches: 587 ms in NumPy, 55 ms in C++.
+- ALIKED + LightGlue (63.5, one match order) is still ahead. Reports: `results/adalam_report.md`, `results/pair_rotation_report.md`.
+
+## Round eleven: LightGlue on DASH descriptors, a small CPU run
+
+LightGlue has no weights for DASH descriptors. Two steps, both on 32 MegaDepth scenes outside MegaDepth-1500 (`src/ssbench/lg_train.py`):
+
+1. **Head start, no training.** A least-squares map from DASH to upright RootSIFT descriptors (81% of the variance on photos left out) goes in front of LightGlue-SIFT. On validation scenes, recall of true matches rises from 24% to 79%.
+2. **Small fine-tune.** 450 steps of 4 pairs, 1024 keypoints, loss on the last layer only, about 1.5 hours on 2 CPU cores. Validation loss 2.46, 1.96, 1.71, 1.64 at steps 0, 150, 300, 450: slowing, but not flat.
+
+300 MegaDepth-1500 pairs (every fifth), 2048 keypoints, mean over 3 match orders:
+
+| | AUC@5 / 10 / 20 |
+|---|---|
+| DASH 3D-trained + AdaLAM | 60.0 / 74.1 / 83.5 |
+| DASH 3D-trained + LightGlue, head start only | 57.7 / 72.7 / 82.7 |
+| **DASH 3D-trained + LightGlue, small fine-tune** | **61.3 / 75.7 / 85.0** |
+| DASH keypoints with RootSIFT + stock LightGlue-SIFT | 59.2 / 73.8 / 83.8 |
+| ALIKED + stock LightGlue | 65.6 / 78.5 / 86.8 |
+
+- The fine-tune gains +3.6 [+1.4, +5.9] over the head start. Against AdaLAM (+1.3 [-0.7, +3.4]) and against RootSIFT descriptors (+2.1 [-0.2, +4.6]) it is not separable.
+- ALIKED + LightGlue is still ahead by 4.3 [+1.7, +6.7]. Whether a full training closes that is open: 1,800 training pairs say nothing about where the curve ends.
+- These 300 pairs are easier than the full set, so compare only within the table.
+
+## Round twelve: the full LightGlue training on a rented GPU
+
+`scripts/modal_lightglue.py`: 167 scenes, 20,000 steps of 32 pairs, 1024 keypoints, a loss on every layer, learning rate 1e-4, one A100 for about 1.5 hours, about $4.50. **It did not close the gap.**
+
+- **It overfitted.** Validation loss was 2.72 at the start, 1.90 at step 3,000, then between 1.90 and 2.44 while training loss kept falling (1.89 to about 1.34). Recall of true matches on validation scenes stayed near 78%.
+- The weights with the lowest validation loss (step 11,000, a rule fixed beforehand) are the "GPU run" below. Step 3,000 (58.5) and the last step (59.1) were also scored on the 300 pairs of round eleven, and are no better than step 11,000 (60.1) or the small run (61.3).
+
+All 1500 pairs of each set, 2048 keypoints at most, mean over 3 match orders, AUC@5 / 10 / 20:
+
+| | MegaDepth-1500 | ScanNet-1500 |
+|---|---|---|
+| DASH 3D-trained + AdaLAM | 57.0 / 72.0 / 82.7 | 13.8 / 27.7 / 41.9 |
+| DASH 3D-trained + LightGlue, small CPU run | 58.3 / 73.3 / 83.8 | 17.5 / 34.1 / 50.0 |
+| DASH 3D-trained + LightGlue, GPU run | 57.8 / 73.0 / 83.8 | 18.3 / 35.9 / 52.7 |
+| ALIKED + LightGlue, default threshold | **63.1 / 76.2 / 85.5** | 17.2 / 32.8 / 48.2 |
+| ALIKED + LightGlue, low threshold | not run | **20.0 / 37.7 / 54.3** |
+
+- **Outdoors:** the GPU run is 5.3 [4.2, 6.4] behind ALIKED + LightGlue, and not separable from the small run (-0.5 [-1.3, +0.5]).
+- **Indoors:** LightGlue is a real gain for DASH, +4.5 [+3.5, +5.4] over AdaLAM. It passes ALIKED at its default threshold (+1.0 [+0.0, +2.0]), but only because that keeps about 420 keypoints per photo at 640 px. With a low threshold (about 1,870) ALIKED leads by 1.8 [0.8, 2.7].
+- Without LightGlue the extra keypoints do not help ALIKED indoors (11.6 against 12.0 with the ratio test), so the comparisons of rounds nine and ten stand.
+- DASH's best outdoor result is still 8192 upright keypoints with AdaLAM (60.9, round ten), which needs no network.
+- **Possible causes, none tested:** training photos of about 800 px against 1600 px in the test, a learning rate twice that of the small run, about 45,000 distinct pairs seen 14 times each, and LightGlue's stock weights having had far more varied training. The detector may also set the limit.
+
+**Correction (added later):** `--seed` did not cover the random changes made to each training pair (swap, zoom, choice of keypoints), so the runs above cannot be repeated exactly. Fixed after they were made; the scores were measured on the saved weights and stand.
+
+## Round thirteen: XFeat, and a correction about the pose estimator
+
+XFeat (Potje et al., CVPR 2024) is the main rival for fast matching on a CPU. `src/ssbench/xfeat.py` runs the authors' code and weights, `bench_xfeat.py` the comparison.
+
+**The estimator matters more than expected.** All earlier rounds use OpenCV's MAGSAC++ at 0.25 px. XFeat's authors use PoseLib's LO-RANSAC with looser thresholds, and with MAGSAC++ XFeat's sparse score on MegaDepth is 30.0 instead of 41.5.
+So here every method gets both estimators (thresholds from 0.25 to 6 px in total, not all of them for every method) and is shown at its own best setting. That setting is picked on the test pairs, for all methods alike.
+
+**Published scores reproduce** with the authors' settings (AUC@5): MegaDepth 41.5 sparse and 49.7 semi-dense (published 42.6, 50.2); ScanNet 16.3 and 18.3 (published 16.7, 18.4).
+ScanNet needed photos at full size (1296 px): the paper says VGA, but the script does not resize. At 640 px XFeat's sparse version reaches only 10.7.
+
+| AUC@5 / 10 / 20, 1500 pairs, 3 match orders | MegaDepth-1500 | ScanNet-1500 |
+|---|---|---|
+| **DASH upright + AdaLAM** (8192 / 4096 keypoints) | 65.4 / 78.5 / 87.3 | 16.1 / 30.7 / 44.7 |
+| XFeat sparse, authors' matching | 41.5 / 55.5 / 66.9 | 16.3 / 31.2 / 46.0 |
+| XFeat sparse 8192 + AdaLAM | 48.3 / 60.9 / 70.4 | 12.8 / 25.8 / 39.1 (4096) |
+| XFeat* semi-dense | 53.4 / 68.3 / 79.4 | 18.3 / 34.6 / 50.1 |
+| XFeat + LighterGlue | 59.1 / 73.0 / 82.8 | **20.0 / 36.4 / 51.8** |
+| ALIKED 2048, ratio test | 60.6 / 72.9 / 82.0 | 13.6 / 26.6 / 40.3 (640 px) |
+| ALIKED 2048 + LightGlue | 65.8 / 78.5 / 87.2 | not run with PoseLib |
+
+- **Outdoors DASH beats every XFeat variant**: +6.3 [+5.1, +7.6] over LighterGlue, +12.1 over XFeat*, +23.9 over sparse. On scene 0022 alone, which the filter settings never saw, +5.3 [+3.7, +6.9] over LighterGlue.
+- **On MegaDepth-1500 DASH equals ALIKED + LightGlue** (this did not hold on unseen photos, see round fifteen): -0.3 [-1.4, +0.8]; +0.9 [-0.4, +2.3] on scene 0022, -2.2 [-3.7, -0.9] on scene 0015. DASH uses 8192 keypoints against 2048. With 2048 it is 4.7 behind.
+- **Indoors XFeat wins**: DASH equals the sparse version (-0.2 [-1.3, +0.9]), and loses to XFeat* by 2.2 [1.2, 3.3] and to LighterGlue by 3.9 [2.8, 4.9].
+
+Time on 2 CPU cores, median over 8 pairs, two photos plus matching, without pose estimation:
+
+| | 640 px | 1296 px | 1600 px |
+|---|---|---|---|
+| DASH + AdaLAM | 30 ms (2048) | 136 ms (4096) | 315 ms (8192) |
+| XFeat sparse | 160 ms | 525 ms | 385 ms at 1200 px |
+| XFeat* | 900 ms | 1328 ms | 1425 ms |
+| XFeat + LighterGlue | 1363 ms | 1714 ms | 1751 ms |
+| ALIKED + LightGlue | | | 8332 ms |
+
+DASH is C++ written for this kind of processor and XFeat is PyTorch. With its network in ONNX Runtime, XFeat's extraction would still take 2.3 to 3.6 times as long as DASH's (`scripts/time_xfeat_onnx.py`, estimated by swapping the network's time). On a GPU this comparison would look different; it was not measured.
+
+**Correction to rounds nine to twelve.** Their margins hold for MAGSAC++ at 0.25 px only. With each side at its best estimator, DASH's lead over plain ALIKED is +4.9 [+3.7, +6.1] on MegaDepth, not +6.1, and +2.5 [+1.5, +3.5] on ScanNet.
+At the same 2048 keypoints outdoors the two are level (+0.5 [-0.7, +1.8]). In the other direction, "ALIKED + LightGlue stays ahead" is no longer true outdoors for DASH at 8192.
+The comparisons between DASH's own variants in earlier rounds were not repeated with PoseLib.
+
+## Round fourteen: viewpoint correction, and guided rematching (dropped)
+
+DASH describes square patches, so a slanted surface changes both what it detects and what it describes. Two ideas were built on AdaLAM's local maps and tuned on 400 pairs
+from 8 MegaDepth scenes outside every benchmark (photos of about 900 px, 2,560 keypoints, PoseLib). AUC@5 against plain DASH + AdaLAM (38.7) there:
+
+| idea | tuning pairs |
+|---|---|
+| guided rematching: match again near where the local map points, ratio test inside that circle (4 settings) | -1.6 to -0.3 |
+| describe again through the local map, same keypoints | -0.6 [-2.3, +1.2] |
+| **detect again** in a photo compressed to the other's view, up to 3 views | +2.7 [+1.5, +4.0] |
+| the same, plus preset 2x compressions when the first pass finds under 60 matches | +4.4 [+2.5, +6.5] |
+| control: twice the keypoints, no correction | +5.3 [+3.3, +7.2] |
+| both: twice the keypoints and the correction | +9.6 [+6.9, +12.3] |
+
+Guided rematching added matches but lowered their precision, and was dropped (-0.6 [-1.5, +0.5] on top of detecting again). Describing again alone does little because only about
+41% of shared keypoints have a counterpart within 3 px in the other photo: the detector is the limit under slant, not the descriptor.
+The fourth row is `DashPairMatcher(views=True)`. Its settings were fixed before any benchmark pair was scored, and nothing was changed afterwards.
+
+**Held-out result: a small gain indoors, next to nothing outdoors.** All 1500 pairs of each set, mean over 3 match orders. The estimator settings are those round thirteen found best for plain DASH.
+
+| AUC@5 | plain | twice the keypoints | viewpoint correction | correction minus plain | correction minus twice the keypoints |
+|---|---|---|---|---|---|
+| ScanNet, 4096, PoseLib | 16.2 | 16.5 | **17.5** | +1.3 [+0.6, +1.9] | +1.0 [+0.2, +1.7] |
+| MegaDepth, 8192, PoseLib | 65.5 | 65.5 | 66.0 | +0.5 [+0.1, +1.0] | +0.5 [-0.1, +1.2] |
+| MegaDepth, 8192, MAGSAC++ | 61.0 | 61.0 | 60.3 | -0.6 [-1.2, +0.0] | -0.7 [-1.4, +0.1] |
+
+- Outdoors the sign depends on the estimator, so read it as no gain.
+- The tuning gain did not carry over. The tuning pairs are harder (19% had fewer than 8 matches) and had fewer keypoints; which of the two matters was not tested.
+- Indoors DASH is still behind XFeat + LighterGlue (20.0, round thirteen).
+- It takes about twice as long: 802 against 380 ms per pair on MegaDepth, 470 against 182 ms on ScanNet (one thread, two pairs at a time). **It is off by default.**
+- An earlier synthetic estimate (246 to 1221 correct matches at a 2x slant) compared against the ratio test. AdaLAM alone already reaches 563 on such images.
+
+Report: `results/views_report.md`.
+
+## Round fifteen: a test on photos that informed nothing
+
+Rules, methods and the main comparison were committed before any test score existed (`docs/imc_protocol.md`, commit 395eef7; amendment d81ea4c; settings chosen on validation photos afd2eb1). The test sets were scored once.
+Data: Image Matching Challenge 2021, 200 pairs per scene. Main test: PhotoTourism, 9 landmarks. Also PragueParks, 3 scenes from phone video.
+
+| AUC@5 / 10 / 20 | PhotoTourism, 1800 pairs | PragueParks, 600 pairs | time per pair |
+|---|---|---|---|
+| DASH upright 8192 + AdaLAM | 62.5 / 75.0 / 83.5 | 63.4 / 75.5 / 83.0 | 0.45 s |
+| DASH 3D-trained 2048 + AdaLAM | 57.3 / 70.2 / 79.3 | 52.5 / 65.5 / 74.3 | 0.11 s |
+| RootSIFT, ratio test | 39.8 / 52.9 / 64.6 | 50.9 / 63.0 / 71.9 | 0.26 s |
+| ALIKED 2048, ratio test | 59.7 / 72.6 / 81.9 | 59.2 / 71.4 / 79.4 | 4.9 s |
+| XFeat sparse | 42.8 / 56.5 / 68.5 | 47.9 / 59.8 / 68.9 | 0.31 s |
+| XFeat* | 50.4 / 64.3 / 75.3 | 58.3 / 71.1 / 80.0 | 1.4 s |
+| XFeat + LighterGlue | 59.6 / 72.4 / 81.8 | 62.6 / 75.9 / 84.6 | 1.7 s |
+| **ALIKED 2048 + LightGlue** | **67.2 / 79.0 / 87.3** | **69.3 / 81.2 / 88.7** | 4.9 s |
+
+Times: 2 CPU cores, PhotoTourism settings, two photos plus matching, median of 10 pairs, without pose estimation.
+
+DASH (8192) minus the others, AUC@5, interval over pairs and then over whole scenes:
+
+| | PhotoTourism | PragueParks |
+|---|---|---|
+| ALIKED + LightGlue | -4.7 [-5.9, -3.5], [-9.7, -0.2] | -5.9 [-8.0, -3.8], [-8.2, -2.2] |
+| XFeat + LighterGlue | +2.9 [+1.6, +4.0], [-1.1, +6.8] | +0.8 [-1.3, +2.9], [-3.6, +7.4] |
+| ALIKED, ratio test | +2.7 [+1.6, +3.9], [-0.2, +6.0] | +4.2 [+2.4, +6.2], [+2.0, +8.1] |
+| XFeat* | +12.1 [+10.7, +13.5], [+8.6, +15.9] | +5.2 [+3.2, +7.2], [+1.8, +11.3] |
+
+By the rules:
+
+1. **DASH against ALIKED + LightGlue: worse.** The tie on MegaDepth-1500 (round thirteen) does not carry over. MegaDepth-1500 informed DASH's design, so this is the result to trust.
+2. **DASH against the best XFeat variant: better** on PhotoTourism over pairs. Over whole scenes the interval includes 0, so it may not hold for other landmarks. On PragueParks the two are not separable.
+
+- What does hold: DASH beats every other method here that does not use a learned matcher. Against plain ALIKED on PhotoTourism that is sure over pairs, not quite over scenes.
+- It is about 11 times faster than ALIKED + LightGlue on this CPU, and 3.7 times faster than XFeat + LighterGlue. A GPU would change these ratios.
+- Weakest scene against ALIKED + LightGlue: Piazza San Marco (58.1 against 78.3). DASH leads on Mount Rushmore, Lincoln Memorial and Milan Cathedral. Not examined further, and nothing was changed after seeing this.
+
+### Second look: viewpoint correction on the same photos
+
+Viewpoint correction (round fourteen) was scored here once, after the results above were known. Its settings came from MegaDepth scenes and were not touched; the question and the pass rule were committed first (`docs/imc_protocol.md`, commit 9e71f07).
+This is a second use of the test set, so weaker evidence than the first. Three match orders; intervals over pairs, then over whole scenes.
+
+| AUC@5 | PhotoTourism | PragueParks |
+|---|---|---|
+| DASH + AdaLAM (same run) | 62.6 | 63.5 |
+| twice the keypoints | 64.9 | 65.9 |
+| **viewpoint correction** | **66.0** | **66.5** |
+| ALIKED + LightGlue (first look) | 67.2 | 69.3 |
+| correction minus plain DASH | +3.4 [+2.7, +4.2], [+0.7, +6.8] | +3.0 [+1.9, +4.3], [+1.3, +4.8] |
+| correction minus twice the keypoints | +1.1 [+0.4, +1.9], [-0.8, +3.0] | +0.7 [-0.5, +1.9], [-1.9, +2.2] |
+| correction minus ALIKED + LightGlue | -1.2 [-2.1, -0.2], [-3.9, +1.3] | -2.8 [-4.6, -1.0], [-4.3, -0.6] |
+
+- **It passes the rule: a gain on both sets**, unlike MegaDepth-1500 (+0.5) in round fourteen. DASH is still behind ALIKED + LightGlue.
+- Much of it is one scene: Piazza San Marco goes from 58.2 to 73.5 (ALIKED + LightGlue 78.3). Without that scene the gain is +1.9 [+1.3, +2.6] (that split was chosen after seeing the table).
+- Simply doubling the keypoints gives about two thirds of the gain. The lead of the correction over that is not sure across scenes, and is +0.4 [-0.3, +1.2] without San Marco.
+- It takes about 2.5 times as long: median 0.69 against 0.27 s per pair, slowest 1.68 s (2 cores, 10 PhotoTourism pairs, whole matcher call; the table above timed the parts separately, so compare the ratio only).
+- Both together (twice the keypoints and the correction) were best on the tuning pairs of round fourteen and were not scored here: choosing by test score is what the rules forbid.
+
+Reports: `results/imc_pt_views_report.md`, `results/imc_pp_views_report.md`.
 
 ## Reading the results
 
@@ -730,7 +983,7 @@ python scripts/summarize_detector_ablation.py results/diagnose_ziggurat.json
 SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors alikedzig_full__alikedft_rot5 --modes tta4 --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_zig_full.json
 # round six: post-match refinement, development then fresh pairs
 SSBENCH_CKPT_DIR=ckpt PYTHONPATH=src python -m ssbench.bench_rotated megadepth --root <dir> --extractors aliked_rot alikedhyb_aliked_rot__alikedft_aliked_rot5 --modes tta4 --refine refL refG --n-pairs 60 --seed 1 --max-side 640 --max-kpts 1024 --exclude-from results/rot_md_dev.json --out results/rot_md_fresh_refine_learned.json
-# round seven: DASH (build once with scripts/build_dash.sh; x86-64 with AVX2)
+# round seven: DASH (build once with scripts/build_native.sh)
 FULL="--root <dir> --n-pairs 0 --max-side 1600 --max-kpts 2048 --cache-dir work/feat_cache --resume --magsac-thresholds 0.25 0.5 1.0 2.0 --ransac-thresholds 0.5 1.0 2.0"
 PYTHONPATH=src python -m ssbench.bench_megadepth $FULL --out results/md1500_full_1600_dash.json --configs rootsift+ratio0.8 rootsift+ratio0.9 dash+ratio0.8 dash+ratio0.9 dash_rootsift+ratio0.8 dash_rootsift+lightglue
 PYTHONPATH=src python scripts/report_dash.py --root <dir>
@@ -743,6 +996,33 @@ PYTHONPATH=src python -m ssbench.dash_train extract --scenes <posed scenes> --ou
 # --max-kpts 2048 --configs dash_upright+ratio0.8 dash3d+ratio0.8 aliked+ratio0.8 ... --out results/md1500_upright_2048.json (and ratio0.9); --max-kpts 8192 --out results/md1500_budget_8192.json
 # ScanNet-1500: --root <scannet1500> --max-side 640 --max-kpts 2048 --out results/scannet1500_640_dash.json
 PYTHONPATH=src python scripts/report_dash3d.py --root <dir> && PYTHONPATH=src python scripts/time_dash3d.py --root <dir>
+# round nine: one rotation per pair, and C++ against Python timing
+PYTHONPATH=src python -m ssbench.bench_pair_rotation --root <dir> --out results/pair_rotation.json
+PYTHONPATH=src python scripts/time_native.py --root <dir>
+# round ten: AdaLAM filter, on features cached by bench_megadepth
+PYTHONPATH=src python -m ssbench.bench_adalam --root <dir> --cache work/feat_cache --scene 0022 --out results/adalam_md0022.json --variants "ratio 0.8" "ratio 0.9" "adalam" "adalam mutual" --configs dash_upright_1600_8192 aliked_1600_2048 dash3d_1600_2048 dash3d_1600_8192 aliked_low_1600_8192 rootsift_1600_2048
+PYTHONPATH=src python scripts/report_adalam.py results/adalam_md1500.json results/adalam_md0022.json results/adalam_scannet.json > results/adalam_report.md
+# round eleven: LightGlue on DASH
+PYTHONPATH=src python -m ssbench.lg_train warm --scenes <posed scenes> --out src/ssbench/dash/lightglue_warm.npz
+PYTHONPATH=src python -m ssbench.lg_train extract --scenes <posed scenes> --out <data> --pairs 150
+PYTHONPATH=src python -m ssbench.lg_train train --data <data> --warm src/ssbench/dash/lightglue_warm.npz --out work/lg_pilot.pt --steps 450 --batch 4 --kpts 1024 --lr 5e-5 --warmup 50 --workers 0 --val-every 150 --val-pairs 60 --last-layer-only   # started with --steps 900, cut to 450 at step 150
+PYTHONPATH=src python -m ssbench.bench_lightglue_dash --root <dir> --cache work/feat_cache --warm src/ssbench/dash/lightglue_warm.npz --weights work/lg_pilot.npz --step 5 --stock --out results/lightglue_dash_pilot.json
+# round twelve: full training (needs a Modal account), then the full tests; ScanNet: --root <scannet1500> --cache <its cache> --res 640
+modal run --detach scripts/modal_lightglue.py && modal volume get ssbench-lightglue ckpt.npz work/lg_gpu_best.npz
+PYTHONPATH=src python -m ssbench.bench_lightglue_dash --root <dir> --cache work/feat_cache --weights work/lg_gpu_best.npz --name "dash3d+lightglue gpu best" --stock --skip rootsift --out results/lightglue_dash_md1500.json
+PYTHONPATH=src python scripts/report_lightglue_dash.py results/lightglue_dash_md1500.json
+# round thirteen: clone github.com/verlab/accelerated_features, pip install poselib tqdm
+SSBENCH_XFEAT_DIR=<clone> PYTHONPATH=src python -m ssbench.bench_xfeat extract --root <dir> --cache <cache> --configs xfeat_1600_4096
+SSBENCH_XFEAT_DIR=<clone> PYTHONPATH=src python -m ssbench.bench_xfeat run --root <dir> --cache <cache> --out r.json --estimator poselib --thresholds .5 1 2.5 --methods "xfeat_1600_4096|lighterglue"      # poselib10k on ScanNet
+PYTHONPATH=src python scripts/report_xfeat.py results/xfeat_md1500.json results/xfeat_scannet.json > results/xfeat_report.md
+# round fourteen: viewpoint correction. ScanNet: --root <scannet1500> --side 1296 --kpts 4096 --estimators "poselib10k 4.5" --out results/views_scannet.json
+PYTHONPATH=src python -m ssbench.bench_views --root <dir> --side 1600 --kpts 8192 --estimators "poselib 2.5" "magsac 0.25" --out results/views_md1500.json
+PYTHONPATH=src python -m ssbench.bench_views --report results/views_md1500.json results/views_scannet.json > results/views_report.md
+# round fifteen: archives from https://www.cs.ubc.ca/research/image-matching-challenge/2021/data/
+PYTHONPATH=src python -m ssbench.imc --src <validation-phototourism> --out <val> --scenes sacre_coeur reichstag
+PYTHONPATH=src python -m ssbench.imc --src <test-gt-phototourism> --out <test>
+bash scripts/run_imc.sh <val> <cache> val.json all && PYTHONPATH=src python scripts/report_imc.py choose val.json choices.json
+bash scripts/run_imc.sh <test> <cache> test.json choices.json && PYTHONPATH=src python scripts/report_imc.py test <test> test.json choices.json
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```

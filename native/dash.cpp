@@ -1,13 +1,12 @@
 #include "dash.hpp"
-#include <immintrin.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <numeric>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
+#include "core.hpp"
+#include "parallel.hpp"
+#include "simd.hpp"
 namespace dash {
 using clk = std::chrono::steady_clock;
 static double ms(clk::time_point a) { return std::chrono::duration<double, std::milli>(clk::now() - a).count(); }
@@ -23,12 +22,10 @@ static void blur(const Level& s, Level& d, float sigma, int threads) {
   for (int i = 0; i <= r; i++) k[i] /= sum;
   d.resize(s.w, s.h);
   const int w = s.w, h = s.h;
-#pragma omp parallel num_threads(threads) if (threads > 1)
-  {
+  parallel_for(h, threads, [&](int y0, int y1, int) {
     std::vector<float> line(w + 2 * 16 + 16);
     float* L = line.data() + 16;
-#pragma omp for schedule(static)
-    for (int y = 0; y < h; y++) {
+    for (int y = y0; y < y1; y++) {
       const float* c = s.row(y);
       const float *up[13], *dn[13];
       for (int i = 1; i <= r; i++) { up[i] = s.row(clampi(y - i, 0, h - 1)); dn[i] = s.row(clampi(y + i, 0, h - 1)); }
@@ -47,7 +44,7 @@ static void blur(const Level& s, Level& d, float sigma, int threads) {
         _mm256_storeu_ps(o + x, v);
       }
     }
-  }
+  });
 }
 
 void Extractor::build_pyramid(const uint8_t* img, int w, int h, int stride) {
@@ -87,8 +84,7 @@ void Extractor::build_pyramid(const uint8_t* img, int w, int h, int stride) {
 static void hessian_det(const Level& s, Level& d, float sigma, int threads) {
   d.resize(s.w, s.h);
   const __m256 n = _mm256_set1_ps(sigma * sigma * sigma * sigma), two = _mm256_set1_ps(2.f), q = _mm256_set1_ps(.25f);
-#pragma omp parallel for schedule(static) num_threads(threads) if (threads > 1)
-  for (int y = 0; y < s.h; y++) {
+  parallel_for(s.h, threads, [&](int y0, int y1, int) { for (int y = y0; y < y1; y++) {
     float* o = d.row(y);
     if (y == 0 || y == s.h - 1) { std::memset(o, 0, sizeof(float) * s.w); continue; }
     const float *a = s.row(y - 1), *b = s.row(y), *c = s.row(y + 1);
@@ -101,14 +97,13 @@ static void hessian_det(const Level& s, Level& d, float sigma, int threads) {
       _mm256_storeu_ps(o + x, _mm256_mul_ps(n, _mm256_fnmadd_ps(xy, xy, _mm256_mul_ps(xx, yy))));
     }
     o[0] = 0; o[s.w - 1] = 0;
-  }
+  } });
 }
 
 static void laplacian(const Level& s, Level& d, float sigma, int threads) {
   d.resize(s.w, s.h); // halved so that an isotropic blob scores the same as sqrt(det Hessian)
   const __m256 a4 = _mm256_set1_ps(.5f * sigma * sigma * 2.f / 3.f), a1 = _mm256_set1_ps(.5f * sigma * sigma / 6.f), a20 = _mm256_set1_ps(.5f * sigma * sigma * 10.f / 3.f);
-#pragma omp parallel for schedule(static) num_threads(threads) if (threads > 1)
-  for (int y = 0; y < s.h; y++) {
+  parallel_for(s.h, threads, [&](int y0, int y1, int) { for (int y = y0; y < y1; y++) {
     float* o = d.row(y);
     if (y == 0 || y == s.h - 1) { std::memset(o, 0, sizeof(float) * s.w); continue; }
     const float *a = s.row(y - 1), *b = s.row(y), *c = s.row(y + 1);
@@ -118,7 +113,7 @@ static void laplacian(const Level& s, Level& d, float sigma, int threads) {
       _mm256_storeu_ps(o + x, _mm256_fnmadd_ps(a20, _mm256_loadu_ps(b + x), _mm256_fmadd_ps(a4, e, _mm256_mul_ps(a1, q))));
     }
     o[0] = 0; o[s.w - 1] = 0;
-  }
+  } });
 }
 
 std::vector<KeyPoint> Extractor::detect(const uint8_t* img, int w, int h, int stride) {
@@ -135,13 +130,7 @@ std::vector<KeyPoint> Extractor::detect(const uint8_t* img, int w, int h, int st
     if (W < 2 * B + 2 || H < 2 * B + 2) break;
     for (int l = 1; l <= S; l++) {
       std::vector<std::vector<KeyPoint>> part(prm.threads);
-#pragma omp parallel for schedule(static) num_threads(prm.threads) if (prm.threads > 1)
-      for (int y = B; y < H - B; y++) {
-#ifdef _OPENMP
-        auto& out = part[omp_get_thread_num()];
-#else
-        auto& out = part[0];
-#endif
+      parallel_for(H - 2 * B, prm.threads, [&](int y0, int y1, int th) { auto& out = part[th]; for (int y = B + y0; y < B + y1; y++) {
         const float* r = det_[l].row(y);
         const __m256 vt = _mm256_set1_ps(thr), vnt = _mm256_set1_ps(-thr);
         for (int x0 = B; x0 < W - B; x0 += 8) {
@@ -198,7 +187,7 @@ std::vector<KeyPoint> Extractor::detect(const uint8_t* img, int w, int h, int st
             out.push_back(k);
           }
         }
-      }
+      } });
       for (auto& p : part) kps.insert(kps.end(), p.begin(), p.end());
     }
   }
@@ -220,8 +209,7 @@ std::vector<KeyPoint> Extractor::detect(const uint8_t* img, int w, int h, int st
   timing.detect = ms(t0); t0 = clk::now();
   if (!prm.upright) {
     std::vector<float> ang(kps.size() * 2); std::vector<int> n(kps.size());
-#pragma omp parallel for schedule(static) num_threads(prm.threads) if (prm.threads > 1)
-    for (size_t i = 0; i < kps.size(); i++) n[i] = orientations(kps[i], &ang[2 * i]);
+    parallel_for((int)kps.size(), prm.threads, [&](int a, int b, int) { for (int i = a; i < b; i++) n[i] = orientations(kps[i], &ang[2 * i]); });
     std::vector<KeyPoint> s; s.reserve(kps.size() * 5 / 4);
     for (size_t i = 0; i < kps.size(); i++) for (int j = 0; j < n[i]; j++) { s.push_back(kps[i]); s.back().angle = ang[2 * i + j]; }
     // The budget is a hard cap on descriptors, secondary orientations included.
@@ -366,18 +354,15 @@ void Extractor::project(const float* raw, float* out) const {
 
 void Extractor::describe(const std::vector<KeyPoint>& k, float* out) {
   auto t0 = clk::now(); const int R = mdl.raw_dim(), D = mdl.out_dim ? mdl.out_dim : R;
-#pragma omp parallel num_threads(prm.threads) if (prm.threads > 1)
-  { std::vector<float> raw(R + 8);
-#pragma omp for schedule(static)
-    for (size_t i = 0; i < k.size(); i++) { if (!mdl.out_dim) raw_desc(k[i], out + i * D); else { raw_desc(k[i], raw.data()); project(raw.data(), out + i * D); } } }
+  parallel_for((int)k.size(), prm.threads, [&](int a, int b, int) { std::vector<float> raw(R + 8);
+    for (int i = a; i < b; i++) { raw_desc(k[i], raw.data()); if (mdl.out_dim) project(raw.data(), out + (size_t)i * D); else std::memcpy(out + (size_t)i * D, raw.data(), sizeof(float) * D); } });
   timing.describe = ms(t0);
 }
+static inline void quantise(const float* f, int D, int8_t* o) { for (int d = 0; d < D; d++) o[d] = (int8_t)std::max(-127.f, std::min(127.f, std::nearbyint(f[d] * 512.f))); }
 void Extractor::describe_i8(const std::vector<KeyPoint>& k, int8_t* out) {
-  auto t0 = clk::now(); const int R = mdl.raw_dim(), D = mdl.out_dim;
-#pragma omp parallel num_threads(prm.threads) if (prm.threads > 1)
-  { std::vector<float> raw(R + 8), f(D);
-#pragma omp for schedule(static)
-    for (size_t i = 0; i < k.size(); i++) { raw_desc(k[i], raw.data()); project(raw.data(), f.data()); for (int d = 0; d < D; d++) out[i * D + d] = (int8_t)std::max(-127.f, std::min(127.f, std::nearbyint(f[d] * 512.f))); } }
+  auto t0 = clk::now(); const int D = mdl.out_dim;
+  parallel_for((int)k.size(), prm.threads, [&](int a, int b, int) { std::vector<float> raw(mdl.raw_dim() + 8), f(D);
+    for (int i = a; i < b; i++) { raw_desc(k[i], raw.data()); project(raw.data(), f.data()); quantise(f.data(), D, out + (size_t)i * D); } });
   timing.describe = ms(t0);
 }
 
@@ -388,71 +373,65 @@ static inline float dotf(const float* a, const float* b, int n) {
 }
 
 std::vector<KeyPoint> Extractor::detect_describe_scored(const uint8_t* img, int w, int h, int stride, int pool, std::vector<int8_t>& desc) {
-  const int N = prm.max_keypoints, R = mdl.raw_dim(), D = mdl.out_dim, C = R + 6, H = mdl.s_hidden;
-  prm.max_keypoints = N * pool; std::vector<KeyPoint> k = detect(img, w, h, stride); prm.max_keypoints = N;
-  auto t0 = clk::now(); const int n = (int)k.size();
+  const int N = prm.max_keypoints; prm.max_keypoints = N * pool; std::vector<KeyPoint> k = detect(img, w, h, stride); prm.max_keypoints = N;
+  return select_scored(k, w, h, desc);
+}
+
+std::vector<KeyPoint> Extractor::select_scored(const std::vector<KeyPoint>& k, int w, int h, std::vector<int8_t>& desc) {
+  const int N = prm.max_keypoints, R = mdl.raw_dim(), D = mdl.out_dim, C = R + 6, H = mdl.s_hidden; auto t0 = clk::now(); const int n = (int)k.size();
   // context: rank by response, and neighbours within 1.5 and 4.5 mean spacings (itself included)
   std::vector<int> ord(n); std::iota(ord.begin(), ord.end(), 0);
   std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return k[a].response > k[b].response; });
-  std::vector<float> rank(n); for (int i = 0; i < n; i++) rank[ord[i]] = (float)i / std::max(1, n - 1);
-  const float sp = std::sqrt((float)w * h / std::max(1, n)), r1 = 1.5f * sp, r2 = 4.5f * sp;
-  const int gw = (int)(w / r2) + 1, gh = (int)(h / r2) + 1; std::vector<std::vector<int>> cell(gw * gh);
-  auto cx = [&](float v, int m) { return clampi((int)(v / r2), 0, m - 1); };
-  for (int i = 0; i < n; i++) cell[cx(k[i].y, gh) * gw + cx(k[i].x, gw)].push_back(i);
-  std::vector<float> raw((size_t)n * (R + 8)), sc(n);
-#pragma omp parallel for schedule(static) num_threads(prm.threads) if (prm.threads > 1)
-  for (int i = 0; i < n; i++) {
-    int n1 = 0, n2 = 0; const int gx = cx(k[i].x, gw), gy = cx(k[i].y, gh);
-    for (int y = std::max(0, gy - 1); y <= std::min(gh - 1, gy + 1); y++) for (int x = std::max(0, gx - 1); x <= std::min(gw - 1, gx + 1); x++)
-      for (int j : cell[y * gw + x]) { const float dx = k[j].x - k[i].x, dy = k[j].y - k[i].y, d = dx * dx + dy * dy; n1 += d <= r1 * r1; n2 += d <= r2 * r2; }
+  std::vector<float> rank(n), xy(2 * n), raw((size_t)n * (R + 8)), sc(n); for (int i = 0; i < n; i++) { rank[ord[i]] = (float)i / std::max(1, n - 1); xy[2 * i] = k[i].x; xy[2 * i + 1] = k[i].y; }
+  const float sp = std::sqrt((float)w * h / std::max(1, n)), r[2] = {1.5f * sp, 4.5f * sp}; std::vector<int> cnt(2 * n); core::radius_counts(xy.data(), n, r, 2, prm.threads, cnt.data());
+  parallel_for(n, prm.threads, [&](int a, int b, int) { for (int i = a; i < b; i++) {
     float* v = &raw[(size_t)i * (R + 8)]; raw_desc(k[i], v);
-    v[R] = std::log(k[i].sigma); v[R + 1] = std::log(k[i].response + 1e-6f); v[R + 2] = std::log1p((float)n1); v[R + 3] = std::log1p((float)n2); v[R + 4] = rank[i]; v[R + 5] = k[i].kind == BRIGHT;
-    float s = 0; for (int q = 0; q < H; q++) s += mdl.s_w2[q] * std::max(0.f, dotf(v, &mdl.s_w1[(size_t)q * C], C) + mdl.s_b1[q]); sc[i] = s;
-  }
+    v[R] = std::log(k[i].sigma); v[R + 1] = std::log(k[i].response + 1e-6f); v[R + 2] = std::log1p((float)cnt[i]); v[R + 3] = std::log1p((float)cnt[n + i]); v[R + 4] = rank[i]; v[R + 5] = k[i].kind == BRIGHT;
+    float s = 0; for (int q = 0; q < H; q++) s += mdl.s_w2[q] * std::max(0.f, dotf(v, &mdl.s_w1[(size_t)q * C], C) + mdl.s_b1[q]); sc[i] = s; } });
   std::vector<int> id(n); std::iota(id.begin(), id.end(), 0); const int m = N > 0 ? std::min(N, n) : n;
   std::partial_sort(id.begin(), id.begin() + m, id.end(), [&](int a, int b) { return sc[a] != sc[b] ? sc[a] > sc[b] : a < b; });
   std::vector<KeyPoint> out(m); desc.resize((size_t)m * D);
-#pragma omp parallel num_threads(prm.threads) if (prm.threads > 1)
-  { std::vector<float> f(D);
-#pragma omp for schedule(static)
-    for (int i = 0; i < m; i++) { out[i] = k[id[i]]; out[i].response = sc[id[i]]; project(&raw[(size_t)id[i] * (R + 8)], f.data());
-      for (int d = 0; d < D; d++) desc[(size_t)i * D + d] = (int8_t)std::max(-127.f, std::min(127.f, std::nearbyint(f[d] * 512.f))); } }
+  parallel_for(m, prm.threads, [&](int a, int b, int) { std::vector<float> f(D); for (int i = a; i < b; i++) { out[i] = k[id[i]]; out[i].response = sc[id[i]]; project(&raw[(size_t)id[i] * (R + 8)], f.data()); quantise(f.data(), D, &desc[(size_t)i * D]); } });
   timing.score = ms(t0); return out;
 }
 
-static inline int dot16(const int16_t* a, const int16_t* b, int n) {
-  __m256i s = _mm256_setzero_si256(), t = s;
-  for (int i = 0; i < n; i += 32) { s = _mm256_add_epi32(s, _mm256_madd_epi16(_mm256_loadu_si256((const __m256i*)(a + i)), _mm256_loadu_si256((const __m256i*)(b + i)))); t = _mm256_add_epi32(t, _mm256_madd_epi16(_mm256_loadu_si256((const __m256i*)(a + i + 16)), _mm256_loadu_si256((const __m256i*)(b + i + 16)))); }
-  s = _mm256_add_epi32(s, t); __m128i q = _mm_add_epi32(_mm256_castsi256_si128(s), _mm256_extracti128_si256(s, 1)); q = _mm_hadd_epi32(q, q); q = _mm_hadd_epi32(q, q); return _mm_cvtsi128_si32(q);
+std::vector<KeyPoint> Extractor::orient(const std::vector<KeyPoint>& k) const {
+  std::vector<float> ang(2 * k.size()); std::vector<int> n(k.size());
+  parallel_for((int)k.size(), prm.threads, [&](int a, int b, int) { for (int i = a; i < b; i++) n[i] = orientations(k[i], &ang[2 * i]); });
+  std::vector<KeyPoint> s; for (size_t i = 0; i < k.size(); i++) for (int j = 0; j < n[i]; j++) { s.push_back(k[i]); s.back().angle = ang[2 * i + j]; } return s;
 }
 
-void match(const int16_t* A, const int* ka, int na, const int16_t* B, const int* kb, int nb, int dim, double norm2, int threads,
-           std::vector<int>& ia, std::vector<int>& ib, std::vector<float>& ratio) {
-  ia.clear(); ib.clear(); ratio.clear();
-  const int G = ka && kb ? 3 : 1;
-  for (int g = 0; g < G; g++) {
-    std::vector<int> a, b; for (int i = 0; i < na; i++) if (G == 1 || ka[i] == g) a.push_back(i); for (int i = 0; i < nb; i++) if (G == 1 || kb[i] == g) b.push_back(i);
-    if (a.empty() || b.size() < 2) continue;
-    const int NA = (int)a.size(), NB = (int)b.size();
-    std::vector<int16_t> pa, pb; const int16_t *qa = A, *qb = B;
-    if (G > 1) { pa.resize((size_t)NA * dim); pb.resize((size_t)NB * dim); for (int i = 0; i < NA; i++) std::memcpy(&pa[(size_t)i * dim], A + (size_t)a[i] * dim, dim * 2); for (int i = 0; i < NB; i++) std::memcpy(&pb[(size_t)i * dim], B + (size_t)b[i] * dim, dim * 2); qa = pa.data(); qb = pb.data(); }
-    std::vector<int> b1(NA, -1), s1(NA, INT32_MIN), s2(NA, INT32_MIN);
-    std::vector<std::vector<int>> rb(threads, std::vector<int>(NB, -1)), rs(threads, std::vector<int>(NB, INT32_MIN));
-    const int BL = 64;
-#pragma omp parallel for schedule(static) num_threads(threads) if (threads > 1)
-    for (int i0 = 0; i0 < NA; i0 += BL) {
-#ifdef _OPENMP
-      int th = omp_get_thread_num();
-#else
-      int th = 0;
-#endif
-      int *RB = rb[th].data(), *RS = rs[th].data();
-      for (int j0 = 0; j0 < NB; j0 += BL) for (int i = i0; i < std::min(NA, i0 + BL); i++) { const int16_t* p = qa + (size_t)i * dim; int x1 = s1[i], x2 = s2[i], bi = b1[i];
-        for (int j = j0; j < std::min(NB, j0 + BL); j++) { int d = dot16(p, qb + (size_t)j * dim, dim); if (d > x1) { x2 = x1; x1 = d; bi = j; } else if (d > x2) x2 = d; if (d > RS[j] || (d == RS[j] && i < RB[j])) { RS[j] = d; RB[j] = i; } }
-        s1[i] = x1; s2[i] = x2; b1[i] = bi; }
-    }
-    for (int t = 1; t < threads; t++) for (int j = 0; j < NB; j++) if (rs[t][j] > rs[0][j] || (rs[t][j] == rs[0][j] && rb[t][j] >= 0 && rb[t][j] < rb[0][j])) { rs[0][j] = rs[t][j]; rb[0][j] = rb[t][j]; }
-    for (int i = 0; i < NA; i++) if (rb[0][b1[i]] == i) { double d1 = std::max(0., 2 * norm2 - 2. * s1[i]), d2 = std::max(1e-9, 2 * norm2 - 2. * s2[i]); ia.push_back(a[i]); ib.push_back(b[b1[i]]); ratio.push_back((float)std::sqrt(d1 / d2)); }
+// One rotation per photo pair. Keypoints are detected once; the strongest `votes` are matched with per-keypoint
+// orientations, their angle differences vote for one rotation, and then every keypoint is described at angle 0 in the
+// first photo and at that rotation in the second.
+PairResult match_pair(Extractor& E0, Extractor& E1, const uint8_t* a, int wa, int ha, const uint8_t* b, int wb, int hb, int pool, float ratio, int votes, bool find_rotation, float given, bool consistent) {
+  PairResult o; const int D = E0.mdl.out_dim, th = E0.prm.threads; const bool sc = pool > 0; std::vector<KeyPoint> K[2]; Extractor* E[2] = {&E0, &E1}; const uint8_t* im[2] = {a, b}; const int W[2] = {wa, wb}, H[2] = {ha, hb};
+  for (int s = 0; s < 2; s++) { Params p = E[s]->prm; E[s]->prm.upright = true; if (sc) E[s]->prm.max_keypoints = p.max_keypoints * pool; K[s] = E[s]->detect(im[s], W[s], H[s], W[s]); E[s]->prm = p; }
+  std::vector<int> ia, ib; std::vector<float> r; const float n2 = 512.f * 512.f;
+  auto kinds = [](const std::vector<KeyPoint>& k) { std::vector<int> v(k.size()); for (size_t i = 0; i < k.size(); i++) v[i] = k[i].kind; return v; };
+  o.angle = given; o.support = 1;
+  if (find_rotation) {
+    std::vector<KeyPoint> q[2]; std::vector<float> d[2];
+    for (int s = 0; s < 2; s++) { q[s] = K[s]; const int m = std::min((int)q[s].size(), votes); std::partial_sort(q[s].begin(), q[s].begin() + m, q[s].end(), [](const KeyPoint& x, const KeyPoint& y) { return x.response > y.response; });
+      q[s].resize(m); q[s] = E[s]->orient(q[s]); std::vector<int8_t> t(q[s].size() * D); E[s]->describe_i8(q[s], t.data()); d[s].assign(t.begin(), t.end()); }
+    auto k0 = kinds(q[0]), k1 = kinds(q[1]); core::match_ratio(d[0].data(), k0.data(), (int)k0.size(), d[1].data(), k1.data(), (int)k1.size(), D, n2, .9f, true, th, ia, ib, r);
+    std::vector<float> df(ia.size()); for (size_t i = 0; i < ia.size(); i++) df[i] = q[1][ib[i]].angle - q[0][ia[i]].angle;
+    core::vote_rotation(df.data(), (int)df.size(), o.angle, o.support);
   }
+  std::vector<float> d[2];
+  for (int s = 0; s < 2; s++) { for (auto& k : K[s]) k.angle = s ? o.angle : 0.f; std::vector<int8_t> t;
+    if (sc) o.k[s] = E[s]->select_scored(K[s], W[s], H[s], t); else { o.k[s] = K[s]; t.resize(K[s].size() * D); E[s]->describe_i8(K[s], t.data()); } d[s].assign(t.begin(), t.end()); o.d[s].swap(t); }
+  auto k0 = kinds(o.k[0]), k1 = kinds(o.k[1]);
+  if (consistent) {  // AdaLAM on all nearest neighbours; with too few survivors, the ratio test below decides
+    std::vector<int> nn; std::vector<float> q, p[2], s[2]; std::vector<uint8_t> mu; const int n = (int)k0.size();
+    core::nearest_by_kind(d[0].data(), k0.data(), n, d[1].data(), k1.data(), (int)k1.size(), D, n2, th, nn, q, mu);
+    for (int t = 0; t < 2; t++) for (auto& k : o.k[t]) { p[t].push_back(k.x); p[t].push_back(k.y); s[t].push_back(k.sigma); }
+    std::vector<float> c(n); core::adalam(p[0].data(), p[1].data(), n, nn.data(), q.data(), mu.data(), s[0].data(), s[1].data(), nullptr, nullptr, (float)wa * ha, (float)wb * hb, core::AdalamParams(), th, c.data(), &o.maps);
+    for (int i = 0; i < n; i++) if (c[i] > 0 && mu[i]) { o.ia.push_back(i); o.ib.push_back(nn[i]); o.ratio.push_back(q[i]); }
+    if (o.ia.size() >= 8) return o;
+    o.ia.clear(); o.ib.clear(); o.ratio.clear(); o.maps.clear();
+  }
+  core::match_ratio(d[0].data(), k0.data(), (int)k0.size(), d[1].data(), k1.data(), (int)k1.size(), D, n2, ratio, true, th, o.ia, o.ib, o.ratio);
+  return o;
 }
 }  // namespace dash

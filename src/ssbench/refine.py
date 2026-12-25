@@ -16,6 +16,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from .native import core, threads
+
 SETTINGS = {
     # both fixed before any evaluation; one is chosen on the development pairs
     "refL": dict(mode="local", radius=8, search=3, k_nn=12, min_ncc=0.6),
@@ -74,7 +76,7 @@ def _peak_1d(l, c, r):
     return 0.0 if den >= 0 else float(np.clip(0.5 * (l - r) / den, -0.5, 0.5))
 
 
-def refine_matches(imgA, imgB, ka, kb, mode="local", radius=8, search=3, k_nn=12, min_ncc=0.6):
+def refine_matches(imgA, imgB, ka, kb, mode="local", radius=8, search=3, k_nn=12, min_ncc=0.6, force_python=False):
     """Refined B keypoints (n, 2) and a mask of which ones moved. ka, kb: matched keypoints in pixel coordinates of A and B."""
     ka, kb = np.asarray(ka, np.float64), np.asarray(kb, np.float64)
     out, moved = kb.copy(), np.zeros(len(kb), bool)
@@ -82,6 +84,8 @@ def refine_matches(imgA, imgB, ka, kb, mode="local", radius=8, search=3, k_nn=12
         return out.astype(np.float32), moved
     A, B = to_gray(imgA), to_gray(imgB)
     G = global_linear(ka, kb)
+    if core is not None and not force_python:
+        return core.refine(A, B, ka, kb, G, mode == "local", radius, search, k_nn, min_ncc, threads())
     J = local_linears(ka, kb, k_nn, G) if mode == "local" else np.repeat(G[None], len(ka), 0)
     pa = _sample(A, ka, np.repeat(np.eye(2)[None], len(ka), 0), radius)
     pb = _sample(B, kb, J, radius + search)

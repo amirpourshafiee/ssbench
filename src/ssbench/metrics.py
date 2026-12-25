@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from .native import core, threads
+
 _trapezoid = getattr(np, "trapezoid", None) or getattr(np, "trapz")
 
 
@@ -25,6 +27,21 @@ def pose_auc(errors, thresholds=(5, 10, 20)) -> list[float]:
     return out
 
 
+def resampled_auc(errors, idx, thresholds):
+    """pose_auc of errors[row] for every row of the index matrix idx. Returns (rows, thresholds)."""
+    errors, idx = np.asarray(errors, dtype=np.float64), np.asarray(idx)
+    if core is None or errors.size == 0:
+        return resampled_auc_py(errors, idx, thresholds)
+    order = np.argsort(errors, kind="stable")
+    rank = np.empty(len(order), np.int64)
+    rank[order] = np.arange(len(order))
+    return core.bootstrap_auc(errors[order], rank, idx, np.asarray(thresholds, np.float64), threads())
+
+
+def resampled_auc_py(errors, idx, thresholds):
+    return np.array([pose_auc(errors[row], thresholds) for row in idx]).reshape(len(idx), len(thresholds))
+
+
 def bootstrap_auc(errors, thresholds=(5, 10, 20), n_boot=1000, seed=0):
     """Mean and 95% percentile interval of the AUC under resampling of pairs.
 
@@ -32,10 +49,7 @@ def bootstrap_auc(errors, thresholds=(5, 10, 20), n_boot=1000, seed=0):
     """
     errors = np.asarray(errors, dtype=np.float64)
     rng = np.random.default_rng(seed)
-    samples = np.empty((n_boot, len(thresholds)))
-    for i in range(n_boot):
-        idx = rng.integers(0, len(errors), len(errors))
-        samples[i] = pose_auc(errors[idx], thresholds)
+    samples = resampled_auc(errors, np.stack([rng.integers(0, len(errors), len(errors)) for _ in range(n_boot)]), thresholds)
     return {
         t: (float(samples[:, j].mean()), float(np.percentile(samples[:, j], 2.5)), float(np.percentile(samples[:, j], 97.5)))
         for j, t in enumerate(thresholds)

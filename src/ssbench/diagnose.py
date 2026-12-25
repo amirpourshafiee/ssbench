@@ -23,6 +23,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .geometry import nearest_points
 from .steerer import load_rgb, nn_accuracy, normalize, rot90_points, square_crop, steer
 
 ROTATIONS = (0, 15, 30, 45, 60, 90, 135, 180)
@@ -76,9 +77,8 @@ def repeatability(kA, kB, M, size, eps=3.0) -> float:
     n = min(len(pa), len(pb))
     if n == 0:
         return float("nan")
-    D = np.linalg.norm(pa[:, None] - pb[None], axis=2)
-    m = mutual_nn(D)
-    return float(np.sum(D[m[:, 0], m[:, 1]] < eps) / n)
+    ab, ba, dist = nearest_points(pa, pb)
+    return float(np.sum((ba[ab] == np.arange(len(pa))) & (dist < eps)) / n)
 
 
 def matching_score(fA, fB, M, size, eps=3.0) -> float:

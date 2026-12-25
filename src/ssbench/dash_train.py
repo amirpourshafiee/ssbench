@@ -17,6 +17,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .native import core, threads
+
 VAL_SCENES = 8  # the last scenes of the list never train anything; they choose settings
 CTX_RADII = (1.5, 4.5)  # in units of the mean keypoint spacing, so crowding does not depend on resolution or budget
 
@@ -66,12 +68,23 @@ def transfer(p, d0, d1, K0, W0, K1, W1, tol=0.05):
 
 def context(k, shape):
     """Per-keypoint numbers that need no descriptor: size, contrast, blob sign and how crowded the neighbourhood is."""
+    if core is None:
+        return context_py(k, shape)
+    r = np.array(CTX_RADII) * np.sqrt(shape[0] * shape[1] / max(1, len(k)))
+    return _context(k, np.log1p(core.radius_counts(k[:, :2], r, threads())))
+
+
+def context_py(k, shape):
     from scipy.spatial import cKDTree
 
     t = cKDTree(k[:, :2])
     spacing = np.sqrt(shape[0] * shape[1] / max(1, len(k)))
     n = [np.log1p(t.query_ball_point(k[:, :2], r * spacing, return_length=True)) for r in CTX_RADII]
-    rank = np.argsort(np.argsort(-k[:, 4])) / max(1, len(k) - 1)
+    return _context(k, n)
+
+
+def _context(k, n):
+    rank = np.argsort(np.argsort(-k[:, 4], kind="stable"), kind="stable") / max(1, len(k) - 1)
     return np.stack([np.log(k[:, 2]), np.log(k[:, 4] + 1e-6), *n, rank], 1).astype(np.float32)
 
 

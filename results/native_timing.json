@@ -1,0 +1,50 @@
+{
+ "threads": 2,
+ "torch": "2.16.0+cpu",
+ "times": {
+  "ratio matching, 2048 x 2048": {
+   "python_ms": 27.503510999849823,
+   "native_ms": 6.939070000044012
+  },
+  "ratio matching, 8192 x 8192": {
+   "python_ms": 516.1206359998687,
+   "native_ms": 112.06434900032036
+  },
+  "match refinement, 700 matches": {
+   "python_ms": 78.44176799972047,
+   "native_ms": 5.368877999899269
+  },
+  "bootstrap, 2000 x 1500 errors": {
+   "python_ms": 140.2321949999532,
+   "native_ms": 15.195637999568135
+  },
+  "nearest points, 2048 x 2048": {
+   "python_ms": 109.0197290004653,
+   "native_ms": 3.8474770008178893
+  },
+  "point spreading (ANMS), 8000": {
+   "python_ms": 275.90783100004046,
+   "native_ms": 2.481942000486015
+  },
+  "crowding counts, 8000": {
+   "python_ms": 25.847785999758344,
+   "native_ms": 2.478028000041377
+  },
+  "AdaLAM filter, 8192 matches": {
+   "python_ms": 586.6536609992181,
+   "native_ms": 55.46630500066385
+  },
+  "whole pair, 2048 keypoints, 1600 px": {
+   "before_ms": 118.14958400009345,
+   "native_upright_ms": 89.52413950009941,
+   "native_adalam_ms": 95.56766249988868,
+   "native_find_rotation_ms": 124.63535650022095
+  },
+  "whole pair, 8192 keypoints, 1600 px": {
+   "before_ms": 639.0668999997615,
+   "native_upright_ms": 195.31699500021205,
+   "native_adalam_ms": 209.82477750021644,
+   "native_find_rotation_ms": 222.96346799976163
+  }
+ }
+}

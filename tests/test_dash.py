@@ -2,7 +2,6 @@ import cv2
 import numpy as np
 import pytest
 
-pytest.importorskip("ssbench.dash", reason="DASH extension not built (scripts/build_dash.sh)", exc_type=ImportError)
 from ssbench.bench_rotated import matcher_table, modes_for
 from ssbench.dash import DASH, match
 from ssbench.features import get_extractor, sift_keypoints, to_rootsift
