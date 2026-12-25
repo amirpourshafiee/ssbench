@@ -71,11 +71,25 @@ k0, k1, info = RotationRobustMatcher().match(img0, img1)   # matched pixels in e
 print(info)  # chosen rotation, match count
 ```
 
+### DASH alone, with pip
+
+```bash
+pip install git+https://github.com/amirpourshafiee/ssbench
+```
+
+This builds the C++ core, so it needs a C++17 compiler (macOS: `xcode-select --install`; Debian or Ubuntu: `apt install g++`). It installs DASH only, under the name
+`ssbench.dash`, and needs nothing but NumPy; the benchmark itself needs a clone. Linux and macOS, Python 3.10 or newer.
+
+- Viewpoint correction and the Python version also need OpenCV: `pip install opencv-python-headless`, or `opencv-python` if your project shows windows. It is not installed
+  for you, because the two overwrite each other.
+- The GPU version needs PyTorch: `pip install "ssbench[gpu] @ git+https://github.com/amirpourshafiee/ssbench"`
+- Without a compiler, or on Windows (not tested there): set `SSBENCH_NATIVE=0` before installing. That gives the Python version, about 12 times slower.
+
 Without a neural network, on a CPU, for photos at any in-plane angle:
 
 ```python
 import cv2
-from ssbench.dash import DashPairMatcher   # first: pip install pybind11 && bash scripts/build_native.sh
+from ssbench.dash import DashPairMatcher   # in a clone, first: pip install pybind11 && bash scripts/build_native.sh
 
 k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("photo1.jpg", 0))
 ```
@@ -125,7 +139,7 @@ The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(
 | `docs/experiments.md` | **the full experiment log**: all sixteen rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
-Tests: `PYTHONPATH=src:tests python -m pytest -q`. GitHub runs them on Linux x86, Linux ARM and an Apple silicon Mac for every pull request, with and without the C++ core (`.github/workflows/tests.yml`). Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`
+Tests: `PYTHONPATH=src:tests python -m pytest -q`. GitHub runs them on Linux x86, Linux ARM and an Apple silicon Mac for every pull request, with and without the C++ core (`.github/workflows/tests.yml`), and builds and checks the pip packages when their contents change (`packages.yml`). Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`
 (the exact command is in the experiment log).
 
 ## License and credits

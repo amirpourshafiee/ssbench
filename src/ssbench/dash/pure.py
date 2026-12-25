@@ -5,8 +5,9 @@ code uses fast approximations of arctangent and reciprocal square root.
 """
 from types import SimpleNamespace
 
-import cv2
 import numpy as np
+
+from ..cv import cv2
 
 P, NO = 16, 8
 DARK, BRIGHT, SADDLE = 0, 1, 2
@@ -283,7 +284,7 @@ class Extractor:
         return k, t, self._i8(self._project(self.raw(k)))
 
     def select_scored(self, k, t, shape):
-        from ..dash_train import context_py
+        from ..kinds import context_py
 
         raw = self.raw(k)
         w1, b1, w2 = self.scorer
@@ -328,7 +329,7 @@ def vote_rotation(d):
 def match_pair(e0, e1, img0, img1, pool, ratio, votes, angle=None, consistent=False):
     """See native/dash.cpp: one rotation per photo pair. Returns both feature sets, matches, ratios, rotation, vote share and local maps."""
     from ..adalam import consensus_py, nearest_py
-    from ..matching import match_kinds_py
+    from ..kinds import match_kinds_py
 
     K, E = [], (e0, e1)
     for e, im in zip(E, (img0, img1)):

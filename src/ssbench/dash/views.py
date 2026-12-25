@@ -12,10 +12,10 @@ them then supplies the stretches. The settings were fixed on eight MegaDepth sce
 It gains 1.3 AUC@5 points indoors (ScanNet-1500), next to nothing on MegaDepth-1500 and about 3 on the photos of the Image Matching Challenge 2021,
 for 2 to 2.5 times the time, so it is off by default. See docs/experiments.md, rounds fourteen and fifteen.
 """
-import cv2
 import numpy as np
 
 from .. import adalam
+from ..cv import cv2
 
 STRETCH, SPREAD, TOP = 1.25, 0.35, 3  # least stretch worth a pass; radius of a group (log stretch); passes
 FEW, TILT = 60, 0.5

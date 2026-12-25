@@ -1,0 +1,87 @@
+# Builds the pip packages and checks each in a clean environment. It publishes nothing: the files are under "Artifacts" of the run.
+# Runs when something changes that ends up in a package, and by hand from the Actions tab.
+name: packages
+on:
+  pull_request:
+    paths:
+      - "native/**"
+      - "src/ssbench/dash/**"
+      - "src/ssbench/__init__.py"
+      - "src/ssbench/adalam.py"
+      - "src/ssbench/cv.py"
+      - "src/ssbench/kinds.py"
+      - "src/ssbench/native.py"
+      - "scripts/build_native.sh"
+      - "scripts/check_install.py"
+      - "pyproject.toml"
+      - "setup.py"
+      - "MANIFEST.in"
+      - ".github/workflows/packages.yml"
+  push:
+    branches: [main]
+    paths:
+      - "native/**"
+      - "src/ssbench/dash/**"
+      - "src/ssbench/__init__.py"
+      - "src/ssbench/adalam.py"
+      - "src/ssbench/cv.py"
+      - "src/ssbench/kinds.py"
+      - "src/ssbench/native.py"
+      - "scripts/build_native.sh"
+      - "scripts/check_install.py"
+      - "pyproject.toml"
+      - "setup.py"
+      - "MANIFEST.in"
+      - ".github/workflows/packages.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: packages-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux-x86, os: ubuntu-latest}
+          - {name: linux-arm, os: ubuntu-24.04-arm}
+          - {name: mac-arm, os: macos-latest}
+    name: wheels ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install cibuildwheel==4.4.0
+      - run: python -m cibuildwheel --output-dir dist
+      - uses: actions/upload-artifact@v5
+        with:
+          name: wheels-${{ matrix.name }}
+          path: dist/*.whl
+  source:
+    name: source package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install build twine && python -m build --sdist && twine check --strict dist/*
+      - name: Install it, then only the Python version, as a user would
+        run: |
+          mkdir /tmp/check && cp scripts/check_install.py /tmp/check && sdist=$(ls $PWD/dist/*.tar.gz) && cd /tmp/check
+          python -m venv a && a/bin/pip install -q "$sdist" && a/bin/python check_install.py
+          python -m venv b && SSBENCH_NATIVE=0 b/bin/pip install -q "$sdist" opencv-python-headless && b/bin/python check_install.py --python-only
+      - uses: actions/upload-artifact@v5
+        with:
+          name: source
+          path: dist/*.tar.gz

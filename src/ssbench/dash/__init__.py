@@ -14,7 +14,7 @@ MODEL_3D = os.path.join(HERE, "model_3d.npz")  # upright photos: projection and 
 
 def _module(backend):
     """The implementation behind a backend name: each has Extractor and match_pair. The GPU one is loaded only when asked for."""
-    if backend == "native" and core is None: raise ImportError("the C++ extension is not built; run scripts/build_native.sh")
+    if backend == "native" and core is None: raise ImportError("the C++ extension is not built; run scripts/build_native.sh, or reinstall with pip")
     if backend == "gpu":
         from . import gpu
         return gpu
@@ -48,7 +48,7 @@ class DASH:
 
 def match(d1, d2, kind1=None, kind2=None, ratio=0.9, norm2=512.0**2, threads=1):
     """Mutual nearest neighbours with Lowe's ratio test, for vectors of one shared norm. Returns (m x 2 indices, m ratios)."""
-    from ..matching import match_kinds
+    from ..kinds import match_kinds
 
     a, b, r = match_kinds(d1, d2, ratio, kind1, kind2, norm2, threads)
     return np.stack([a, b], 1), r

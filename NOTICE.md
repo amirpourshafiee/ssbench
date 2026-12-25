@@ -17,7 +17,8 @@ redistribute anything.
 | [AdaLAM](https://github.com/cavalli1234/AdaLAM) (Cavalli et al.) | match filter, rewritten here from the paper and kornia's version (`src/ssbench/adalam.py`, `native/core.cpp`) | kornia's version: Apache-2.0; check the original repository's licence before redistributing |
 | [XFeat](https://github.com/verlab/accelerated_features) (Potje et al.) | rival method, run from a separate clone; none of its code or weights is in this repository | Apache-2.0 |
 | OpenCV (`opencv-python-headless`), PyTorch, NumPy, scikit-image, pytest | libraries | Apache-2.0, Apache-2.0 and others, BSD-3-Clause, BSD, MIT (package metadata) |
-| [SIMDe](https://github.com/simd-everywhere/simde) | translates the AVX2 code for ARM; downloaded by `scripts/build_native.sh` on ARM only, not stored here | MIT |
+| [pybind11](https://github.com/pybind/pybind11) | connects the C++ core to Python; compiled into it | BSD-3-Clause (text in `native/LICENSES.txt`) |
+| [SIMDe](https://github.com/simd-everywhere/simde) | translates the AVX2 code for ARM; downloaded by `scripts/build_native.sh` on ARM only, not stored here, but compiled into the ARM builds | MIT (text in `native/LICENSES.txt`) |
 
 ## Weights in this repository
 
