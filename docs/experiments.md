@@ -904,6 +904,27 @@ This is a second use of the test set, so weaker evidence than the first. Three m
 
 Reports: `results/imc_pt_views_report.md`, `results/imc_pp_views_report.md`.
 
+## Speed: matching 8-bit descriptors as 8-bit numbers
+
+DASH stores 8-bit descriptors but matched them as 32-bit floats. `native/match_i8.cpp` uses the processor's 8-bit dot products instead: AVX-512 VNNI, AVX-VNNI, or ARM SDOT
+(all Apple silicon), chosen when the program runs. Other processors keep the float matcher: AVX2 alone needs as many instructions for signed 8-bit products as for floats.
+All arithmetic is whole numbers, so **the matches are identical**, and no accuracy result in this file changes.
+
+Mean time per pair, MegaDepth-1500 pairs, 8192 upright keypoints, AdaLAM. Intel: 20 pairs, 2-core Xeon at 2.1 GHz, best of 3, mean of 2 runs. Apple: 5 pairs, 4 threads, in a Linux virtual machine on an Apple silicon Mac.
+
+| | matching, 1 thread | whole pair, 1 thread | whole pair, 2 threads | with viewpoint correction, 1 thread |
+|---|---|---|---|---|
+| Intel, before | 72 ms | 385 ms | 219 ms | 772 ms |
+| Intel, AVX-VNNI | 38 ms | 324 ms | 202 ms | 648 ms |
+| Intel, AVX-512 VNNI | 21 ms | 318 ms | 184 ms | 567 ms |
+
+| | matching, 4 threads | whole pair, 4 threads | with viewpoint correction, 4 threads | whole pair at 2048 keypoints |
+|---|---|---|---|---|
+| Apple, before | 38 ms | 248 ms | 460 ms | 120 ms |
+| Apple, SDOT | 15 ms | 218 ms | 388 ms | 118 ms |
+
+`tests/test_match_i8.py` checks equality with the float matcher for every kernel the processor has. `core.match_kernels()` lists the kernels, `core.use_match_kernel(name)` picks one.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.

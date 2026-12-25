@@ -411,16 +411,16 @@ PairResult match_pair(Extractor& E0, Extractor& E1, const uint8_t* a, int wa, in
   auto kinds = [](const std::vector<KeyPoint>& k) { std::vector<int> v(k.size()); for (size_t i = 0; i < k.size(); i++) v[i] = k[i].kind; return v; };
   o.angle = given; o.support = 1;
   if (find_rotation) {
-    std::vector<KeyPoint> q[2]; std::vector<float> d[2];
+    std::vector<KeyPoint> q[2]; std::vector<int8_t> d[2];
     for (int s = 0; s < 2; s++) { q[s] = K[s]; const int m = std::min((int)q[s].size(), votes); std::partial_sort(q[s].begin(), q[s].begin() + m, q[s].end(), [](const KeyPoint& x, const KeyPoint& y) { return x.response > y.response; });
-      q[s].resize(m); q[s] = E[s]->orient(q[s]); std::vector<int8_t> t(q[s].size() * D); E[s]->describe_i8(q[s], t.data()); d[s].assign(t.begin(), t.end()); }
+      q[s].resize(m); q[s] = E[s]->orient(q[s]); d[s].resize(q[s].size() * D); E[s]->describe_i8(q[s], d[s].data()); }
     auto k0 = kinds(q[0]), k1 = kinds(q[1]); core::match_ratio(d[0].data(), k0.data(), (int)k0.size(), d[1].data(), k1.data(), (int)k1.size(), D, n2, .9f, true, th, ia, ib, r);
     std::vector<float> df(ia.size()); for (size_t i = 0; i < ia.size(); i++) df[i] = q[1][ib[i]].angle - q[0][ia[i]].angle;
     core::vote_rotation(df.data(), (int)df.size(), o.angle, o.support);
   }
-  std::vector<float> d[2];
-  for (int s = 0; s < 2; s++) { for (auto& k : K[s]) k.angle = s ? o.angle : 0.f; std::vector<int8_t> t;
-    if (sc) o.k[s] = E[s]->select_scored(K[s], W[s], H[s], t); else { o.k[s] = K[s]; t.resize(K[s].size() * D); E[s]->describe_i8(K[s], t.data()); } d[s].assign(t.begin(), t.end()); o.d[s].swap(t); }
+  const auto& d = o.d;
+  for (int s = 0; s < 2; s++) { for (auto& k : K[s]) k.angle = s ? o.angle : 0.f; std::vector<int8_t>& t = o.d[s];
+    if (sc) o.k[s] = E[s]->select_scored(K[s], W[s], H[s], t); else { o.k[s] = K[s]; t.resize(K[s].size() * D); E[s]->describe_i8(K[s], t.data()); } }
   auto k0 = kinds(o.k[0]), k1 = kinds(o.k[1]);
   if (consistent) {  // AdaLAM on all nearest neighbours; with too few survivors, the ratio test below decides
     std::vector<int> nn; std::vector<float> q, p[2], s[2]; std::vector<uint8_t> mu; const int n = (int)k0.size();
