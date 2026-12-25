@@ -31,7 +31,7 @@ The failures are large zoom-ins, where the zoomed image has little detail left.
 
 **5. DASH: a fast CPU feature that beats plain ALIKED, but not ALIKED + LightGlue.**
 **On unseen photos** (Image Matching Challenge 2021, rules fixed beforehand, round fifteen) DASH scores 62.5 AUC@5 on nine landmarks: 4.7 behind ALIKED + LightGlue at about a tenth of the CPU time,
-2.7 ahead of plain ALIKED, 2.9 ahead of XFeat with LighterGlue. With viewpoint correction (`views=True`, about 2.5 times slower, scored in a second look) it reaches 66.0, 1.2 behind. The numbers below come from sets that partly informed its design and are more favourable. DASH is a C++ feature added in rounds seven to ten.
+2.7 ahead of plain ALIKED, 2.9 ahead of XFeat with LighterGlue. With viewpoint correction (`views=True`, about 2.5 times slower, scored in a second look) it reaches 66.0, 1.2 behind. On 17 ETH3D scenes (round sixteen), viewpoint correction with 16384 keypoints scores 89.4 against 86.2 for ALIKED + LightGlue with 2048 keypoints, at about a seventeenth of the CPU time; against ALIKED with 4096 keypoints no difference is shown. The numbers below come from sets that partly informed its design and are more favourable. DASH is a C++ feature added in rounds seven to ten.
 For upright photos with 8192 keypoints it scores 57.8 AUC@5 on MegaDepth-1500, against 54.7 for ALIKED at its best setting (+3.1 [+2.2, +4.2]). On ScanNet-1500,
 used for no choice, it scores 13.9 against 12.0 (+1.9 [+1.1, +2.8]). These are means over 5 match orders, which matter: one order moves a score by up to
 about 1 point. At an equal 2048 keypoints on MegaDepth the two are level. A pair takes 0.2 s on 2 cores, against 5 s.
@@ -111,11 +111,12 @@ k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("
 | `src/ssbench/adalam.py`, `bench_adalam.py` | the AdaLAM match filter for any feature, and its benchmark |
 | `src/ssbench/lg_train.py`, `bench_lightglue_dash.py`, `scripts/modal_lightglue.py` | training LightGlue on DASH descriptors, its test, and the job for a rented GPU |
 | `src/ssbench/imc.py`, `docs/imc_protocol.md`, `scripts/run_imc.sh` | the test on unseen photos and the rules fixed before it |
+| `src/ssbench/eth3d.py`, `docs/eth3d_protocol.md`, `scripts/run_eth3d.py`, `scripts/report_eth3d.py` | the second test on unseen photos, with ORB, DSP-SIFT and the contribution of each part |
 | `src/ssbench/xfeat.py`, `bench_xfeat.py` | XFeat through the authors' code, and its comparison with DASH under two pose estimators |
 | `native/`, `scripts/build_native.sh` | optional C++ core for DASH and the slow numeric loops (needs a C++17 compiler and pybind11). Without it, everything runs in Python |
 | `checkpoints/` | fine-tuned weights (v1 to v3) and fitted steerers |
 | `results/` | raw per-pair results (JSON), reports and figures |
-| `docs/experiments.md` | **the full experiment log**: all fifteen rounds, every table, and the commands that reproduce them |
+| `docs/experiments.md` | **the full experiment log**: all sixteen rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
 Tests: `PYTHONPATH=src:tests python -m pytest -q`. Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`
