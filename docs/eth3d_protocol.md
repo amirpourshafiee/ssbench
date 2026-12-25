@@ -50,3 +50,4 @@ Whatever comes out goes into `experiments.md`.
   the outcome: 1 px for all, as chosen on the tuning scenes, and the intervals are read as before (level within -3 to +3, better or worse if 0 is excluded).
 - ALIKED 2048 + LightGlue is scored again as a check: it has to come out near the 86.2 of the first run.
 - Methods with new options since then ("everything on": growing and saddle points) are scored once, for information.
+- Added after a trial with 3 timing pairs on a T4 and before any score was looked at: ALIKED + LightGlue is also timed with the LightGlue authors' own package, so that the comparison does not depend on how fast kornia's version is.

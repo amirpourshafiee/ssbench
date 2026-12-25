@@ -14,7 +14,9 @@ import modal
 REPO = Path(__file__).resolve().parents[1]
 app = modal.App("dashcv-head-to-head")
 image = (modal.Image.debian_slim("3.13").apt_install("g++", "libgomp1", "git")
-         .pip_install("torch==2.15.0", "kornia==0.9.2", "numpy", "opencv-python-headless==5.0.0.93", "scipy", "pillow", "pybind11", "poselib==2.0.5", "tqdm", "h5py", "OpenEXR")
+         .pip_install("torch==2.15.0", "kornia==0.9.2", "numpy", "opencv-python-headless==5.0.0.93", "scipy", "pillow", "pybind11", "poselib==2.0.5", "tqdm", "h5py", "OpenEXR", "torchvision")
+         .run_commands("pip install --no-deps git+https://github.com/cvg/LightGlue.git",
+                       "python -c \"from lightglue import ALIKED, LightGlue; ALIKED(); LightGlue('aliked')\"")
          .run_commands("python -c \"from kornia.feature import ALIKED, LightGlue; ALIKED.from_pretrained('aliked-n16'); LightGlue('aliked')\"")
          .env({"PYTHONPATH": "/repo/src", "SSBENCH_XFEAT_DIR": "/xfeat"}))
 if modal.is_local():
@@ -24,7 +26,7 @@ if modal.is_local():
              .run_commands("cd /repo && bash scripts/build_native.sh"))
 
 
-@app.function(image=image, cpu=8, memory=24576, timeout=3600, retries=0, max_containers=3)
+@app.function(image=image, cpu=8, memory=24576, timeout=5400, retries=0, max_containers=3)
 def job(args):
     r = subprocess.run("nvidia-smi --query-gpu=name,driver_version --format=csv,noheader; lscpu | grep 'Model name'; "
                        f"python scripts/gpu_head_to_head.py --root /photos --out /tmp/r.json {args}", shell=True, cwd="/repo", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
