@@ -52,4 +52,4 @@ else:
             print(f"- {f.replace('|', ', ')}: {d[0]:+.1f} {ci(d)}" + (f", {ci((S[top] - S[f])[:, 0])}" if equal else ""))
     print("\nPer scene, AUC@5:\n\n| method | " + " | ".join(names) + " |\n|---" * 1 + "|---" * len(names) + "|")
     for f in A:
-        print(f"| {f.replace('|', ', ')} | " + " | ".join(f"{auc(A[f], b[None])[0, 0]:.1f}" for b in by) + " |")
+        print(f"| {f.replace('|', ', ')} | " + " | ".join(f"{auc(A[f][b], np.arange(len(b))[None])[0, 0]:.1f}" for b in by) + " |")

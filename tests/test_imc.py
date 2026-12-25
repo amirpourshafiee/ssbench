@@ -64,3 +64,19 @@ def test_choice_takes_the_best_setting_of_each_method(tmp_path):
     subprocess.run([sys.executable, ROOT / "scripts/report_imc.py", "choose", tmp_path / "v.json", tmp_path / "c.json"], check=True)
     assert json.loads((tmp_path / "c.json").read_text()) == {"dash_upright_8192|adalam": ["dash_upright_1600_8192|adalam", "2.5"],
                                                               "aliked_2048|lightglue": ["aliked_1024_2048|lightglue", "4"]}
+
+
+def test_report_runs_with_equal_and_unequal_scenes(tmp_path):
+    archive(tmp_path)
+    for n in (10, 9):
+        out = tmp_path / f"r{n}"
+        imc.convert(tmp_path / "src", out, n)
+        lines = (out / "pairs_calibrated.txt").read_text()
+        (out / "pairs_calibrated.txt").write_text(lines + lines.replace("tower/", "gate/").split("\n", 10 - n)[-1])
+        N = len(load_pairs(find_pairs_file(out)))
+        C = {"dash_upright_8192|adalam": ["dash_upright_1600_8192|adalam", "1"], "aliked_2048|lightglue": ["aliked_1024_2048|lightglue", "2"]}
+        R = {f"{m}|poselib10k {t}": {str(i): [50, v, v] for i in range(N)} for v, (m, t) in zip((1.0, 2.0), C.values())}
+        (tmp_path / "t.json").write_text(json.dumps(R))
+        (tmp_path / "c.json").write_text(json.dumps(C))
+        s = subprocess.run([sys.executable, ROOT / "scripts/report_imc.py", "test", out, tmp_path / "t.json", tmp_path / "c.json"], check=True, capture_output=True, text=True).stdout
+        assert ("aliked_2048, lightglue: +19" in s or "aliked_2048, lightglue: +18" in s) and "| gate | tower |" in s

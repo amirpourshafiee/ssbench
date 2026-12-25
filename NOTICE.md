@@ -37,3 +37,4 @@ ScanNet-1500 is used for evaluation only and is subject to the ScanNet terms of 
 `checkpoints/steerers/*.npz` are linear maps fitted by `steerer.py` to the descriptors of the corresponding models on COCO training
 images; they are derived data of those models and carry the same notice. The steerer idea is from Bokman et al., "Steerers: A framework
 for rotation equivariant keypoint descriptors" (CVPR 2024); no code from that work is used here.
+- **Image Matching Challenge 2021** (PhotoTourism, PragueParks) photos were used for scoring only. None is included. The download page states no licence; PhotoTourism photos come from Flickr collections (YFCC100M among them).

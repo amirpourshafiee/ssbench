@@ -790,7 +790,7 @@ ScanNet needed photos at full size (1296 px): the paper says VGA, but the script
 | ALIKED 2048 + LightGlue | 65.8 / 78.5 / 87.2 | not run with PoseLib |
 
 - **Outdoors DASH beats every XFeat variant**: +6.3 [+5.1, +7.6] over LighterGlue, +12.1 over XFeat*, +23.9 over sparse. On scene 0022 alone, which the filter settings never saw, +5.3 [+3.7, +6.9] over LighterGlue.
-- **Outdoors DASH equals ALIKED + LightGlue**: -0.3 [-1.4, +0.8]; +0.9 [-0.4, +2.3] on scene 0022, -2.2 [-3.7, -0.9] on scene 0015. DASH uses 8192 keypoints against 2048. With 2048 it is 4.7 behind.
+- **On MegaDepth-1500 DASH equals ALIKED + LightGlue** (this did not hold on unseen photos, see round fourteen): -0.3 [-1.4, +0.8]; +0.9 [-0.4, +2.3] on scene 0022, -2.2 [-3.7, -0.9] on scene 0015. DASH uses 8192 keypoints against 2048. With 2048 it is 4.7 behind.
 - **Indoors XFeat wins**: DASH equals the sparse version (-0.2 [-1.3, +0.9]), and loses to XFeat* by 2.2 [1.2, 3.3] and to LighterGlue by 3.9 [2.8, 4.9].
 
 Time on 2 CPU cores, median over 8 pairs, two photos plus matching, without pose estimation:
@@ -808,6 +808,42 @@ DASH is C++ written for this kind of processor and XFeat is PyTorch. With its ne
 **Correction to rounds nine to twelve.** Their margins hold for MAGSAC++ at 0.25 px only. With each side at its best estimator, DASH's lead over plain ALIKED is +4.9 [+3.7, +6.1] on MegaDepth, not +6.1, and +2.5 [+1.5, +3.5] on ScanNet.
 At the same 2048 keypoints outdoors the two are level (+0.5 [-0.7, +1.8]). In the other direction, "ALIKED + LightGlue stays ahead" is no longer true outdoors for DASH at 8192.
 The comparisons between DASH's own variants in earlier rounds were not repeated with PoseLib.
+
+## Round fourteen: a test on photos that informed nothing
+
+Rules, methods and the main comparison were committed before any test score existed (`docs/imc_protocol.md`, commit 395eef7; amendment d81ea4c; settings chosen on validation photos afd2eb1). The test sets were scored once.
+Data: Image Matching Challenge 2021, 200 pairs per scene. Main test: PhotoTourism, 9 landmarks. Also PragueParks, 3 scenes from phone video.
+
+| AUC@5 / 10 / 20 | PhotoTourism, 1800 pairs | PragueParks, 600 pairs | time per pair |
+|---|---|---|---|
+| DASH upright 8192 + AdaLAM | 62.5 / 75.0 / 83.5 | 63.4 / 75.5 / 83.0 | 0.45 s |
+| DASH 3D-trained 2048 + AdaLAM | 57.3 / 70.2 / 79.3 | 52.5 / 65.5 / 74.3 | 0.11 s |
+| RootSIFT, ratio test | 39.8 / 52.9 / 64.6 | 50.9 / 63.0 / 71.9 | 0.26 s |
+| ALIKED 2048, ratio test | 59.7 / 72.6 / 81.9 | 59.2 / 71.4 / 79.4 | 4.9 s |
+| XFeat sparse | 42.8 / 56.5 / 68.5 | 47.9 / 59.8 / 68.9 | 0.31 s |
+| XFeat* | 50.4 / 64.3 / 75.3 | 58.3 / 71.1 / 80.0 | 1.4 s |
+| XFeat + LighterGlue | 59.6 / 72.4 / 81.8 | 62.6 / 75.9 / 84.6 | 1.7 s |
+| **ALIKED 2048 + LightGlue** | **67.2 / 79.0 / 87.3** | **69.3 / 81.2 / 88.7** | 4.9 s |
+
+Times: 2 CPU cores, PhotoTourism settings, two photos plus matching, median of 10 pairs, without pose estimation.
+
+DASH (8192) minus the others, AUC@5, interval over pairs and then over whole scenes:
+
+| | PhotoTourism | PragueParks |
+|---|---|---|
+| ALIKED + LightGlue | -4.7 [-5.9, -3.5], [-9.7, -0.2] | -5.9 [-8.0, -3.8], [-8.2, -2.2] |
+| XFeat + LighterGlue | +2.9 [+1.6, +4.0], [-1.1, +6.8] | +0.8 [-1.3, +2.9], [-3.6, +7.4] |
+| ALIKED, ratio test | +2.7 [+1.6, +3.9], [-0.2, +6.0] | +4.2 [+2.4, +6.2], [+2.0, +8.1] |
+| XFeat* | +12.1 [+10.7, +13.5], [+8.6, +15.9] | +5.2 [+3.2, +7.2], [+1.8, +11.3] |
+
+By the rules:
+
+1. **DASH against ALIKED + LightGlue: worse.** The tie on MegaDepth-1500 (round thirteen) does not carry over. MegaDepth-1500 informed DASH's design, so this is the result to trust.
+2. **DASH against the best XFeat variant: better** on PhotoTourism over pairs. Over whole scenes the interval includes 0, so it may not hold for other landmarks. On PragueParks the two are not separable.
+
+- What does hold: DASH beats every other method here that does not use a learned matcher. Against plain ALIKED on PhotoTourism that is sure over pairs, not quite over scenes.
+- It is about 11 times faster than ALIKED + LightGlue on this CPU, and 3.7 times faster than XFeat + LighterGlue. A GPU would change these ratios.
+- Weakest scene against ALIKED + LightGlue: Piazza San Marco (58.1 against 78.3). DASH leads on Mount Rushmore, Lincoln Memorial and Milan Cathedral. Not examined further, and nothing was changed after seeing this.
 
 ## Reading the results
 
@@ -920,6 +956,11 @@ PYTHONPATH=src python scripts/report_lightglue_dash.py results/lightglue_dash_md
 SSBENCH_XFEAT_DIR=<clone> PYTHONPATH=src python -m ssbench.bench_xfeat extract --root <dir> --cache <cache> --configs xfeat_1600_4096
 SSBENCH_XFEAT_DIR=<clone> PYTHONPATH=src python -m ssbench.bench_xfeat run --root <dir> --cache <cache> --out r.json --estimator poselib --thresholds .5 1 2.5 --methods "xfeat_1600_4096|lighterglue"      # poselib10k on ScanNet
 PYTHONPATH=src python scripts/report_xfeat.py results/xfeat_md1500.json results/xfeat_scannet.json > results/xfeat_report.md
+# round fourteen: archives from https://www.cs.ubc.ca/research/image-matching-challenge/2021/data/
+PYTHONPATH=src python -m ssbench.imc --src <validation-phototourism> --out <val> --scenes sacre_coeur reichstag
+PYTHONPATH=src python -m ssbench.imc --src <test-gt-phototourism> --out <test>
+bash scripts/run_imc.sh <val> <cache> val.json all && PYTHONPATH=src python scripts/report_imc.py choose val.json choices.json
+bash scripts/run_imc.sh <test> <cache> test.json choices.json && PYTHONPATH=src python scripts/report_imc.py test <test> test.json choices.json
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```
