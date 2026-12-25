@@ -1055,6 +1055,103 @@ python scripts/modal_gpu.py photos <dir> && modal run scripts/modal_gpu.py      
 PYTHONPATH=src python scripts/check_gpu_accuracy.py --root <dir> --pairs 200 --out results/gpu_accuracy.json      # --views --pairs 60 for the last row; --device cpu without a GPU
 ```
 
+## Round seventeen: match growing and saddle points
+
+Two additions that learn nothing from data and need no GPU. Both are off by default.
+
+- **`grow=True`, match growing.** AdaLAM leaves matches and, for each neighbourhood, an affine map from photo to photo. Least-squares patch alignment (Lucas-Kanade, inverse compositional, affine) first moves every match to where the
+  patch around it fits best. Then up to 2000 keypoints per photo that have no match are looked for where their nearest match predicts them, and kept if the patches correlate by more than 0.8. New matches predict others in a second
+  round. No descriptors are compared. Growing matches from seeds is an old idea (Lhuillier and Quan 2002; Čech, Matas and Perďoch 2008).
+- **`saddles=True`, saddle points.** Where a photo has fewer blobs than the keypoint budget allows, saddle points of the brightness fill the rest.
+
+A grown match pairs a keypoint of one photo with a computed place in the other, where usually no keypoint is. For the pose of two photos that does not matter. Software that links matches over many photos by keypoint number
+(structure from motion) would first have to merge such points.
+
+### Tuning, and a first result that did not hold at benchmark size
+
+The ideas were tried on 400 pairs from 8 MegaDepth scenes outside every benchmark and on 360 pairs from 6 TUM RGB-D indoor sequences, at the photos' own size (about 900 px, 640 px indoors), with prototypes and PoseLib.
+AUC@5 minus plain DASH + AdaLAM:
+
+| idea | outdoors (plain: 44.4) | indoors (plain: 26.3) |
+|---|---|---|
+| align the matches, add none | +2.3 [+0.8, +3.7] | +1.9 [+0.5, +3.3] |
+| align and grow, no limit | +5.0 [+3.0, +6.6] | +5.3 [+3.7, +7.2] |
+| saddle points, 1.5 times the budget | +4.5 [+2.2, +6.5] | +2.1 [+0.7, +3.7] |
+| both | +7.7 [+5.2, +10.0] | +7.6 [+5.7, +9.7] |
+| both and viewpoint correction | +10.1 [+7.5, +12.5] | +10.0 [+8.0, +12.2] |
+| control: twice the keypoints | -0.4 [-1.6, +0.6] | +0.2 [-1.0, +1.4] |
+| photos doubled in size first | +2.6 [+0.1, +4.7] | +1.0 [-0.4, +2.6] |
+| no gain: square root of the brightness, local contrast equalisation, division by local contrast, larger or compressed patches, a power on the descriptor, half the detection threshold | -2.9 to +0.5 | -1.9 to +1.1 |
+
+On 10 more MegaDepth scenes, looked at once with frozen settings, both together gave +12.2 [+9.7, +15.1] and did better in all 10.
+
+**That gain depends on the size of the photos.** At 900 px DASH finds 6,300 blobs on average and fills its budget of 8192 in 6% of the pairs, so a larger budget changes nothing and saddle points are the only way to more keypoints.
+At the benchmarks' 1600 px, blobs fill the budget in 88 to 99% of the pairs, and simply doubling it is a strong alternative. The finished code on the same 400 pairs, PoseLib at 1 px, AUC@5 and difference from plain:
+
+| | own size, about 900 px | enlarged to 1600 px |
+|---|---|---|
+| plain, up to 8192 keypoints | 45.5 | 47.7 |
+| up to twice the keypoints | 45.5, +0.0 [-0.8, +0.8] | 51.6, +3.9 [+2.2, +5.9] |
+| the same with saddle points | 49.9, +4.4 [+2.6, +6.2] | 51.7, +4.0 [+2.2, +5.9] |
+| the same with saddle points and growing | **52.3**, +6.7 [+4.6, +8.7] | **53.5**, +5.8 [+3.5, +7.9] |
+
+So the design changed before scoring. Blobs come first and saddle points only fill what is left (sharing a full budget between them cost 2.1 points [-4.2, -0.1]), and the test compares methods with equal budgets.
+The limit of 2000 costs little (-0.9 [-2.5, +0.4] at 1600 px; +0.3 [-0.4, +1.5] on the challenge's PragueParks validation photos) and keeps growing fast.
+
+One detail mattered: DASH's pyramid starts at a blur of 1 px. With patches from the pyramid alone, growing lost 1.4 points [-2.4, -0.4] at 900 px. Fine patches are now taken from the photo itself.
+
+### Held-out results
+
+Question, pass rule and settings were committed first (`docs/imc_protocol.md`, third look, commit 96c529f), then every set was scored once. The "both" row was added afterwards: viewpoint correction with twice the keypoints is DASH's best
+setting so far (round sixteen), and without it one cannot tell what the new options add to that. It is a baseline and decided nothing. AUC@5, PoseLib unless noted, mean over 3 match orders:
+
+| | PhotoTourism, 1800 pairs | PragueParks, 600 | MegaDepth, 1500 | MegaDepth, MAGSAC++ | ScanNet, 1500 | time per pair, 1 / 2 threads |
+|---|---|---|---|---|---|---|
+| plain DASH, 8192 keypoints (ScanNet 4096) | 62.6 | 63.5 | 65.5 | 61.0 | 16.2 | 0.36 / 0.23 s |
+| growing | 64.4 | 65.1 | 66.1 | 59.8 | 16.8 | 0.50 / 0.32 s |
+| viewpoint correction | 66.0 | 66.5 | 66.0 | 60.3 | 17.5 | 0.75 / 0.50 s |
+| twice the keypoints | 64.9 | 65.9 | 65.5 | 61.0 | 16.5 | 0.55 / 0.34 s |
+| twice, saddle points | 65.1 | 65.6 | 65.3 | 60.9 | 17.1 | 0.62 / 0.38 s |
+| **twice, saddle points, growing** | 66.4 | 66.3 | 66.1 | 59.8 | 17.7 | 0.83 / 0.52 s |
+| both: twice, viewpoint correction | 67.6 | 68.5 | 66.0 | 60.3 | 17.5 | 1.21 / 0.79 s |
+| **everything: both, saddle points, growing** | **68.7** | 68.5 | **66.6** | 60.3 | 19.1 | 1.76 / 1.16 s |
+| ALIKED 2048 + LightGlue (stored) | 67.2 | **69.3** | 65.8 | **63.1** | | |
+| XFeat 4096 + LighterGlue (stored) | 59.6 | 62.6 | 59.1 | 54.5 | **20.0** | |
+
+Times: 12 MegaDepth-1500 pairs, best of 3, nothing else running, without pose estimation (`results/grow_timing.json`).
+
+**Main question: twice the keypoints with saddle points and growing, minus twice the keypoints alone.**
+
+| | over pairs | over whole scenes | by the rule |
+|---|---|---|---|
+| **PhotoTourism (main set)** | **+1.6 [+1.0, +2.2]** | +0.8 to +2.4 | **gain** |
+| PragueParks | +0.4 [-0.2, +1.1] | -0.4 to +1.7 | undecided |
+| MegaDepth | +0.7 [+0.1, +1.3] with PoseLib, -1.2 [-2.0, -0.4] with MAGSAC++ | (two scenes) | no gain: the estimators disagree |
+| ScanNet | +1.2 [+0.5, +2.0] | +0.4 to +2.1 | gain |
+
+Secondary questions:
+
+- **Growing at the usual budget** minus plain DASH: PhotoTourism +1.8 [+1.2, +2.4], PragueParks +1.6 [+0.8, +2.6], ScanNet +0.6 [-0.1, +1.4], MegaDepth +0.6 [-0.1, +1.4] with PoseLib and -1.2 [-2.1, -0.3] with MAGSAC++.
+- **Saddle points alone** minus twice the keypoints: PhotoTourism +0.3 [+0.0, +0.5], PragueParks -0.2 [-0.7, +0.3], MegaDepth -0.2 [-0.4, +0.2], ScanNet +0.6 [+0.1, +1.0]. Next to nothing, because blobs fill most of the budget at these sizes.
+- **Everything minus "both"**, so what the two options add to DASH's best setting: PhotoTourism +1.0 [+0.5, +1.6] (+0.5 to +1.6 over whole scenes), PragueParks -0.0 [-0.7, +0.8], MegaDepth +0.6 [+0.1, +1.2] with PoseLib and
+  +0.0 [-0.8, +0.9] with MAGSAC++, ScanNet +1.6 [+0.9, +2.3] (+0.9 to +2.4). It takes about 1.5 times as long. On the tuning pairs at 900 px it was +4.7 [+3.0, +6.6].
+- **Everything minus ALIKED + LightGlue**: PhotoTourism +1.5 [+0.7, +2.4] (-0.8 to +4.1 over whole scenes), PragueParks -0.9 [-2.6, +1.0], MegaDepth +0.8 [-0.1, +1.8] with PoseLib and -2.8 [-3.7, -1.8] with MAGSAC++.
+  "Both" alone: +0.4 [-0.5, +1.4], -0.9 [-2.5, +0.9], +0.2 [-0.8, +1.2] and -2.8 [-3.7, -1.7]. On ScanNet, minus XFeat + LighterGlue: everything -0.8 [-1.9, +0.2], "both" -2.4 [-3.5, -1.3].
+
+How to read this:
+
+- **Growing is a real but small gain, and only with PoseLib.** With OpenCV's MAGSAC++ it does not pay: a loss on MegaDepth-1500, and on the tuning pairs no gain at any threshold from 0.125 to 2 px (-2.1 to -0.1 points). Why was not examined.
+  PoseLib is also the better estimator for every DASH variant here.
+- **At its best DASH is about level with ALIKED + LightGlue outdoors when PoseLib estimates the pose**, as in round sixteen. Most of the way there is viewpoint correction and twice the keypoints, not this round. DASH may use 16384 keypoints,
+  ALIKED had 2048, and round sixteen found that ALIKED + LightGlue gains from 4096. This was the third look at the challenge's photos, and part of the lead is one scene, Piazza San Marco (58.2 plain, 77.4 with everything).
+- The gain is smaller than on the tuning pairs, as in round fourteen.
+- On small photos the two options helped most (tuning pairs, about 900 px on the long side), and the pose threshold should be tight there: growing on top of saddle points brought +2.3 [+0.9, +3.7] at 1 px and +0.7 [-0.8, +2.3] at 2.5 px.
+- The scores were made before DASH dropped OpenCV. Without viewpoint correction the present code gives them again exactly (120 of 120 checked). With it the number of matches changes by about 0.2%, and on the 400 tuning pairs
+  AUC@5 by -0.25 [-0.70, +0.13]. The times above are those of the present code.
+- About a third of the time for growing goes into a second AdaLAM run over the kept matches. Using the maps of the first run would save it. This was noticed after scoring, so it was left alone.
+
+Report: `results/grow_report.md`.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -1179,6 +1276,10 @@ PYTHONPATH=src python -m ssbench.eth3d --src <scenes> --out <tune> --scenes door
 PYTHONPATH=src python scripts/run_eth3d.py tune <tune> <cache> tune.json choices.json      # and ssbench.bench_views --root <tune> at 1024 and 1600 px, then report_eth3d.py views_choices
 PYTHONPATH=src python scripts/run_eth3d.py test <test> <cache> test.json choices.json && PYTHONPATH=src python scripts/run_eth3d_views.py <test> views_choices.json test_views
 PYTHONPATH=src python scripts/report_eth3d.py report <test> test.json choices.json views_choices.json test_views_*.json > results/eth3d_report.md
+# round seventeen: match growing and saddle points, on the folders of the rounds above. The stored results of bench_views.py supply the baselines
+PYTHONPATH=src python -m ssbench.bench_grow --root <test> --side 1600 --kpts 8192 --estimators "poselib10k 2.5" --out results/grow_imc_pt.json       # PragueParks: --side 1024 --estimators "poselib10k 4"
+PYTHONPATH=src python -m ssbench.bench_grow --root <megadepth1500> --side 1600 --kpts 8192 --estimators "poselib 2.5" "magsac 0.25" --out results/grow_md1500.json      # ScanNet: --side 1296 --kpts 4096 --estimators "poselib10k 4.5"
+bash scripts/report_grow.sh > results/grow_report.md && PYTHONPATH=src python scripts/time_grow.py --root <megadepth1500> --pairs 12 --out results/grow_timing.json
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```

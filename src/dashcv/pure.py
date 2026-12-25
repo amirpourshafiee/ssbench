@@ -33,7 +33,7 @@ def _top(key, n):
 
 class Extractor:
     def __init__(self):
-        self.params, self.model, self.scorer, self._pyr = Params(), None, None, None
+        self.params, self.model, self.scorer, self._pyr, self._raw = Params(), None, None, None, None
 
     # ---- model
     def set_model(self, support, pool, cart, mag_power, mean=None, proj=None):
@@ -67,7 +67,8 @@ class Extractor:
         n = 1
         while n < 8 and min(img.shape) >> n >= 16:
             n += 1
-        self._pyr, base = [], _blur(img.astype(np.float32) / 255, np.sqrt(max(0.01, self.params.sigma0**2 - 0.25)))
+        self._raw = img.astype(np.float32) / 255
+        self._pyr, base = [], _blur(self._raw, np.sqrt(max(0.01, self.params.sigma0**2 - 0.25)))
         for o in range(n):
             if o:
                 base = np.ascontiguousarray(self._pyr[-1][self._levels(o - 1)][::2, ::2])

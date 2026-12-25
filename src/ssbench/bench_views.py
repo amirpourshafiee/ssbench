@@ -10,6 +10,7 @@ import argparse
 import json
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from multiprocessing import get_context
 from pathlib import Path
 
 import cv2
@@ -19,8 +20,8 @@ from .bench_pair_rotation import difference, mean_auc
 from .data import find_pairs_file, load_pairs, scale_intrinsics
 
 ORDERS, CHUNK = 3, 10
-# name: (multiple of the keypoint budget, views)
-CONFIGS = {"DASH + AdaLAM": (1, False), "twice the keypoints": (2, False), "viewpoint correction": (1, True), "both": (2, True)}
+# name: what differs from plain DASH + AdaLAM. budget: multiple of the keypoint budget; estimators: its own pose estimators; the rest are options of DashPairMatcher
+CONFIGS = {"DASH + AdaLAM": dict(), "twice the keypoints": dict(budget=2), "viewpoint correction": dict(views=True), "both": dict(budget=2, views=True)}
 
 THREE = ("DASH + AdaLAM", "twice the keypoints", "viewpoint correction")  # what rounds fourteen and fifteen ran; "both" came later
 
@@ -40,7 +41,7 @@ def pose_errors(est, i, p, x, y, K0, K1):
 
 
 def run_chunk(a):
-    root, side, kpts, names, estimators, items = a
+    root, side, kpts, configs, estimators, items = a
     import torch
 
     from dashcv import DashPairMatcher
@@ -48,31 +49,31 @@ def run_chunk(a):
 
     torch.set_num_threads(1)
     cv2.setNumThreads(1)
-    m, out = DashPairMatcher(kpts, threads=1, consistent=True), []
+    option = lambda o: {k: v for k, v in o.items() if k in ("views", "saddles", "grow")}
+    M, out = {c: DashPairMatcher(int(kpts * o.get("budget", 1)), threads=1, consistent=True, **option(o)) for c, o in configs.items()}, []
     for i, p in items:
         (i0, s0), (i1, s1) = (load_image(Path(root) / "images" / n, side) for n in (p.name0, p.name1))
         g0, g1 = (cv2.cvtColor(x, cv2.COLOR_RGB2GRAY) for x in (i0, i1))
         K0, K1 = scale_intrinsics(p.K0, s0), scale_intrinsics(p.K1, s1)
-        for c in names:
-            times, m.views = CONFIGS[c]
-            m.a.e.params.max_keypoints = m.b.e.params.max_keypoints = kpts * times
+        for c, o in configs.items():
             t = time.perf_counter()
-            x, y, info = m.match(g0, g1, angle=0.0)
+            x, y, info = M[c].match(g0, g1, angle=0.0)
             rec = dict(n=len(x), ms=round(1000 * (time.perf_counter() - t)), passes=info["view_passes"], kpts=int(np.mean(info["n_keypoints"])))
-            rec["err"] = {e: pose_errors(e, i, p, x, y, K0, K1) for e in estimators}
+            rec["err"] = {e: pose_errors(e, i, p, x, y, K0, K1) for e in o.get("estimators", estimators)}
             out.append((c, i, rec))
     return out
 
 
-def run(root, out, side, kpts, estimators, workers=2, names=THREE):
+def run(root, out, side, kpts, estimators, workers=2, names=THREE, configs=CONFIGS):
+    configs = {c: configs[c] for c in names}
     pairs = load_pairs(find_pairs_file(root))
     meta = dict(data=Path(root).name, n_pairs=len(pairs), side=side, kpts=kpts, orders=ORDERS, estimators=estimators, scene=[Path(p.name0).parts[0] for p in pairs])
-    res = json.loads(Path(out).read_text()) if Path(out).exists() else dict(meta=meta, configs={c: {} for c in names})
-    if res["meta"] != meta:
+    res = json.loads(Path(out).read_text()) if Path(out).exists() else dict(meta=meta, configs={c: {} for c in configs})
+    if res["meta"] != meta or list(res["configs"]) != list(configs):
         raise ValueError(f"{out} was made with other settings")
-    todo = [(i, p) for i, p in enumerate(pairs) if any(str(i) not in res["configs"][c] for c in names)]
-    with ProcessPoolExecutor(workers) as ex:
-        jobs = [ex.submit(run_chunk, (str(root), side, kpts, list(names), estimators, todo[s:s + CHUNK])) for s in range(0, len(todo), CHUNK)]
+    todo = [(i, p) for i, p in enumerate(pairs) if any(str(i) not in res["configs"][c] for c in configs)]
+    with ProcessPoolExecutor(workers, get_context("spawn")) as ex:  # a forked worker can hang when this process already runs threads (PyTorch, OpenCV)
+        jobs = [ex.submit(run_chunk, (str(root), side, kpts, configs, estimators, todo[s:s + CHUNK])) for s in range(0, len(todo), CHUNK)]
         for n, f in enumerate(as_completed(jobs), 1):
             for c, i, r in f.result():
                 res["configs"][c][str(i)] = r

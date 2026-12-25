@@ -37,14 +37,24 @@ def check_views(**kw):
     return len(p)
 
 
+def check_grow(**kw):
+    """Match growing has to add matches and place them to a tenth of a pixel."""
+    a = photo()
+    b = a[13:, 24:].copy()
+    n = [DashPairMatcher(1000, threads=2, consistent=True, saddles=True, grow=g, **kw).match(a, b, angle=0.0)[:2] for g in (False, True)]
+    off = np.linalg.norm(n[1][0] - n[1][1] - [24, 13], axis=1)
+    assert len(n[1][0]) >= len(n[0][0]) and np.median(off) < 0.1 and (off < 1).mean() > 0.95, (len(n[0][0]), len(n[1][0]), np.median(off))
+    return len(n[1][0])
+
+
 where = Path(dashcv.__file__).resolve()
 assert "site-packages" in where.parts, f"this is not an installed copy: {where}"
 if "--python-only" in sys.argv:
     assert native.core is None
 else:
     assert native.core is not None, "the C++ core is missing"
-    print("C++ core", native.core.match_kernels(), check(), check(consistent=True), check(model=MODEL_3D, pool=3), "viewpoint correction", check_views())
-print("Python version", check(backend="python"), check(backend="python", model=MODEL_3D, pool=3), "viewpoint correction", check_views(backend="python"))
+    print("C++ core", native.core.match_kernels(), check(), check(consistent=True), check(model=MODEL_3D, pool=3), "viewpoint correction", check_views(), "match growing", check_grow())
+print("Python version", check(backend="python"), check(backend="python", model=MODEL_3D, pool=3), "viewpoint correction", check_views(backend="python"), "match growing", check_grow(backend="python"))
 f = DASH(500).detect_and_compute(photo())
 assert len(match(f[2], f[2], f[1], f[1])[0]) > 100
 extra = {"cv2", "torch", "scipy"} & set(sys.modules)

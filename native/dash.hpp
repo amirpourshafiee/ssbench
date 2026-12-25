@@ -77,11 +77,19 @@ class Extractor {
   std::vector<KeyPoint> orient(const std::vector<KeyPoint>& k) const;  // assigns orientations; may duplicate keypoints
   void build_pyramid(const uint8_t* img, int w, int h, int stride);
   float level_sigma(int o, int i) const;  // blur in octave pixels
+  // The pyramid level whose blur is closest to `blur` (photo pixels). step: photo pixels per pixel of that level.
+  const Level& level(float blur, float& step) const;
+  bool ready() const { return !pyr_.empty(); }  // whether there is a pyramid
+  const Level& photo() const { return raw_; }  // the photo itself, from 0 to 1
+  int width() const { return w_; }              // of the photo it was built from
+  int height() const { return h_; }
   int octave_levels(int o) const { return prm.intervals + (o ? 0 : prm.extra); }  // detection levels
  private:
   std::vector<std::vector<Level>> pyr_; // [octave][level]
   std::vector<Level> det_;              // DoH of the current octave
   std::vector<float> tmp_;
+  Level raw_;
+  int w_ = 0, h_ = 0;
   void raw_desc(const KeyPoint& k, float* raw) const;
   void project(const float* raw, float* out) const;
   int orientations(const KeyPoint& k, float* ang) const;

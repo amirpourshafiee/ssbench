@@ -4,6 +4,7 @@
 #include <cstring>
 #include "core.hpp"
 #include "dash.hpp"
+#include "grow.hpp"
 namespace py = pybind11; using namespace dash;
 using F = py::array_t<float, py::array::c_style | py::array::forcecast>;
 static std::vector<KeyPoint> in(F k, py::array_t<int, py::array::c_style | py::array::forcecast> kind) { auto a = k.unchecked<2>(); auto b = kind.unchecked<1>(); std::vector<KeyPoint> v(a.shape(0)); for (ssize_t i = 0; i < a.shape(0); i++) v[i] = {a(i, 0), a(i, 1), a(i, 2), a(i, 3), a(i, 4), b(i)}; return v; }
@@ -77,6 +78,14 @@ PYBIND11_MODULE(_native, m) {
   m.def("warp", [](P8 a, D_ M, int w, int h, int th) { if (a.ndim() != 2 || !a.size() || M.size() != 6 || w < 1 || h < 1) throw std::invalid_argument("needs a gray photo, a 2 x 3 matrix and a size");
     P8 o({(ssize_t)h, (ssize_t)w}); core::warp(a.data(), a.shape(1), a.shape(0), M.data(), w, h, th, o.mutable_data()); return o; });
   m.def("vote_rotation", [](F d) { float a, s; core::vote_rotation(d.data(), d.size(), a, s); return py::make_tuple(a, s); });
+  m.def("align", [](Extractor& a, Extractor& b, F x, F y, F size, F A, int half, float spacing, float least, int iterations, float settled, int th) { two(x, "x"); two(y, "y"); const ssize_t n = x.shape(0); if (y.shape(0) != n || size.size() != n || A.size() != 4 * n) throw std::invalid_argument("one point, size and 2x2 map per match");
+    F m({n, (ssize_t)2}), c0(n), c1(n); { float *p = m.mutable_data(), *q = c0.mutable_data(), *r = c1.mutable_data(); py::gil_scoped_release g; align(a, b, x.data(), y.data(), size.data(), A.data(), (int)n, {half, spacing, least, iterations, settled}, th, p, q, r); } return py::make_tuple(m, c0, c1); },
+    py::arg("e0"), py::arg("e1"), py::arg("x"), py::arg("y"), py::arg("size"), py::arg("maps"), py::arg("half") = 8, py::arg("spacing") = .4f, py::arg("least") = 1.f, py::arg("iterations") = 10, py::arg("settled") = .01f, py::arg("threads") = 1);
+  m.def("grow", [](Extractor& a, Extractor& b, F x, F y, F A, F known, F k, int rounds, int most, float reach, float drift, float correlation, int th) { two(x, "x"); two(y, "y"); two(known, "known"); const ssize_t n = x.shape(0); if (y.shape(0) != n || A.size() != 4 * n) throw std::invalid_argument("one 2x2 map per seed"); if (k.ndim() != 2 || k.shape(1) != 3) throw std::invalid_argument("keypoints must be N x 3: x, y, size");
+    GrowParams q; q.rounds = rounds; q.most = most; q.reach = reach; q.drift = drift; q.correlation = correlation; Grown o; { py::gil_scoped_release g; grow(a, b, x.data(), y.data(), A.data(), (int)n, known.data(), (int)known.shape(0), k.data(), (int)k.shape(0), q, th, o); }
+    F p({(ssize_t)o.id.size(), (ssize_t)2}); std::copy(o.y.begin(), o.y.end(), p.mutable_data()); return py::make_tuple(vec(o.id), p, vec(o.correlation)); },
+    py::arg("e0"), py::arg("e1"), py::arg("x"), py::arg("y"), py::arg("maps"), py::arg("known"), py::arg("keypoints"), py::arg("rounds") = 2, py::arg("most") = 0, py::arg("reach") = .06f, py::arg("drift") = .02f, py::arg("correlation") = .8f, py::arg("threads") = 1);
+  m.def("closest", [](F p, F q, int th) { two(p, "p"); two(q, "q"); I_ o(q.shape(0)); { int* d = o.mutable_data(); py::gil_scoped_release g; closest(p.data(), (int)p.shape(0), q.data(), (int)q.shape(0), th, d); } return o; }, py::arg("p"), py::arg("q"), py::arg("threads") = 1);
   using U8 = py::array_t<uint8_t, py::array::c_style | py::array::forcecast>;
   m.def("match_pair", [](Extractor& x, Extractor& y, U8 a, U8 b, int pool, float ratio, int votes, py::object angle, bool consistent) { chk(a); chk(b); if (&x == &y) throw std::invalid_argument("needs two extractors"); if (!x.mdl.out_dim || !y.mdl.out_dim || (pool > 0 && (!x.mdl.s_hidden || !y.mdl.s_hidden || x.prm.max_keypoints < 1))) throw std::runtime_error("model is missing a part this mode needs");
     PairResult o; const bool find = angle.is_none(); const float g = find ? 0.f : angle.cast<float>(); { py::gil_scoped_release gl; o = match_pair(x, y, a.data(), a.shape(1), a.shape(0), b.data(), b.shape(1), b.shape(0), pool, ratio, votes, find, g, consistent); }

@@ -28,7 +28,8 @@ from dashcv import DASH, DashPairMatcher, match
 NEEDS = SCENE + """
 from dashcv import MODEL_3D
 a, b = im, im[:, ::2].copy()  # compressed sideways, so that viewpoint correction has work to do
-for kw in (dict(), dict(consistent=True), dict(model=MODEL_3D, pool=3), dict(views=True), dict(backend='python', views=True)):
+for kw in (dict(), dict(consistent=True), dict(model=MODEL_3D, pool=3), dict(views=True), dict(backend='python', views=True),
+           dict(saddles=True, grow=True, views=True), dict(backend='python', saddles=True, grow=True)):
     assert len(DashPairMatcher(300, **kw).match(im, im, angle=0.)[0]) > 30
     DashPairMatcher(300, **kw).match(a, b)
 f = DASH(300).detect_and_compute(im); assert len(match(f[2], f[2], f[1], f[1])[0]) > 30
