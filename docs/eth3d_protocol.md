@@ -1,0 +1,35 @@
+# Second test on unseen photos (ETH3D): rules fixed before scoring
+
+Written and committed on 2026-12-24, before any method was run on any ETH3D photo. Only pair counts and camera rolls had been looked at.
+
+**Questions.**
+1. Is DASH with viewpoint correction *and* twice the keypoints ("both") better than viewpoint correction alone, and how far is it from ALIKED + LightGlue? The Image Matching Challenge photos cannot answer this: they have been used twice.
+2. Where do two baselines that were missing, ORB and DSP-SIFT, stand?
+3. What does each part of DASH contribute?
+
+**Data.** ETH3D high-resolution multi-view photos (https://www.eth3d.net, Schoeps et al. 2017): 25 indoor and outdoor scenes, camera positions aligned to laser scans. Used for nothing in this project so far, and unlike the landmark photos before.
+Photos are reduced to 1600 px on the long side. Pairs share 0.1 to 0.7 of their 3D points and are turned by at most 30 degrees against each other (some photos were taken with the camera on its side, and all methods here assume upright photos).
+At most 100 pairs per scene, drawn with a fixed seed (`src/ssbench/eth3d.py`).
+- **Tuning scenes:** door, lounge, pipes, statue, terrace_2. The five that arrived first, because they are the smallest.
+- **Test scenes:** the other 20.
+
+**Methods.** No weight or filter setting changes.
+- DASH upright, AdaLAM, 8192 keypoints; the same with 16384; with viewpoint correction; with both.
+- ALIKED (2048) + LightGlue; ALIKED (2048) with a ratio test; XFeat (4096) + LighterGlue.
+- RootSIFT, DSP-SIFT (COLMAP) and ORB (OpenCV), each with a ratio test.
+- Steps from SIFT to DASH, all with 8192 keypoints: RootSIFT upright with a ratio test; the same with AdaLAM; DASH's detector with RootSIFT descriptors and AdaLAM; DASH.
+  And DASH with one part taken away: a ratio test in place of AdaLAM; an orientation per keypoint in place of upright; 2048 keypoints.
+
+**Chosen on the tuning scenes, for every method alike:** image size (1024 or 1600 px) and PoseLib threshold (0.5, 1, 1.5, 2.5 or 4 px; 1000 to 10000 iterations), by the highest mean of AUC@5, 10 and 20.
+RootSIFT, DSP-SIFT and ORB as baselines also choose their keypoint budget (2048 or 8192), and every ratio test chooses its ratio (0.8, 0.9 or 0.95), so that the baselines get more freedom than DASH.
+
+**Score.** AUC@5 of the relative pose error on the 20 test scenes, mean over 3 match orders, 95% intervals from 1000 resamples of the pairs, and from 1000 resamples of whole scenes. Each test pair is scored once per method.
+
+**What counts.**
+1. "Both" minus viewpoint correction alone: a gain if the interval over pairs lies above 0.
+2. "Both" minus ALIKED + LightGlue: *level* if the interval over pairs lies within -3 to +3, *better* or *worse* if it excludes 0, otherwise *undecided*.
+3. A result over pairs whose interval over scenes includes 0 is reported as not sure for other scenes.
+
+**Known imbalances.** DASH has 4 to 8 times ALIKED's keypoints. ETH3D's 3D points, which decide which pairs are drawn, were found with SIFT features, which may favour SIFT-like detectors a little, DASH included.
+
+Whatever comes out goes into `experiments.md`.

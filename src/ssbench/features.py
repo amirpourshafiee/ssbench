@@ -72,14 +72,20 @@ def to_rootsift(desc: np.ndarray, eps: float = 1e-6) -> np.ndarray:
 
 
 class SiftExtractor:
-    def __init__(self, max_kpts: int = 2048, contrast_threshold: float = 0.02, root: bool = False):
-        self.name = "rootsift" if root else "sift"
-        self.root = root
+    def __init__(self, max_kpts: int = 2048, contrast_threshold: float = 0.02, root: bool = False, upright: bool = False):
+        self.name = ("rootsift" if root else "sift") + ("_upright" if upright else "")
+        self.root, self.upright = root, upright
         self.sift = cv2.SIFT_create(nfeatures=max_kpts, contrastThreshold=contrast_threshold)
 
     def extract(self, rgb: np.ndarray) -> Features:
         gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-        kps, desc = self.sift.detectAndCompute(gray, None)
+        if self.upright:  # one descriptor per place and scale, with the angle set to zero
+            seen = {(k.pt, k.size): k for k in self.sift.detect(gray, None)}
+            for k in seen.values():
+                k.angle = 0.0
+            kps, desc = self.sift.compute(gray, list(seen.values())) if seen else ([], None)
+        else:
+            kps, desc = self.sift.detectAndCompute(gray, None)
         h, w = gray.shape
         if desc is None or len(kps) == 0:
             return Features(np.zeros((0, 2), np.float32), np.zeros((0, 128), np.float32), np.zeros(0, np.float32), (w, h),
@@ -97,6 +103,44 @@ class SiftExtractor:
         )
 
 
+class DspSiftExtractor:
+    """DSP-SIFT (Dong and Soatto 2015: SIFT descriptors averaged over patch sizes) as implemented in COLMAP, with its default settings and RootSIFT normalization."""
+
+    name = "dspsift"
+
+    def __init__(self, max_kpts: int = 2048):
+        import pycolmap
+
+        o = pycolmap.FeatureExtractionOptions()
+        o.sift.max_num_features, o.sift.domain_size_pooling, o.num_threads = max_kpts, True, 1
+        self.sift = pycolmap.Sift(o, pycolmap.Device.cpu)
+
+    def extract(self, rgb: np.ndarray) -> Features:
+        gray = np.ascontiguousarray(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY))
+        k, d = self.sift.extract(gray)
+        h, w = gray.shape
+        # COLMAP puts the centre of the first pixel at (0.5, 0.5). It returns no detection scores, so rank by scale, as COLMAP does.
+        return Features(k[:, :2].astype(np.float32) - 0.5, d.reshape(-1, 128).astype(np.float32), k[:, 2].astype(np.float32), (w, h), 2 * k[:, 2].astype(np.float32), k[:, 3].astype(np.float32))
+
+
+class OrbExtractor:
+    """ORB (OpenCV). The 256 bits become +1/-1 vectors of length 1: squared distances are then Hamming distances divided by 64, so every matcher here applies.
+    A ratio r between distances equals a ratio r * r between Hamming distances."""
+
+    name = "orb"
+
+    def __init__(self, max_kpts: int = 2048):
+        self.orb = cv2.ORB_create(nfeatures=max_kpts, fastThreshold=5)  # a low threshold, so that ORB can fill large budgets
+
+    def extract(self, rgb: np.ndarray) -> Features:
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        kps, d = self.orb.detectAndCompute(gray, None)
+        h, w = gray.shape
+        d = np.zeros((0, 32), np.uint8) if d is None else d
+        c = lambda f, n=(): np.array([f(k) for k in kps], np.float32).reshape(-1, *n)
+        return Features(c(lambda k: k.pt, (2,)), (np.unpackbits(d, axis=1).astype(np.float32) * 2 - 1) / 16, c(lambda k: k.response), (w, h), c(lambda k: k.size), np.deg2rad(c(lambda k: k.angle)))
+
+
 class DashExtractor:
     """DASH (ssbench.dash). The low detection threshold lets it fill the keypoint budget; responses then rank the keypoints."""
 
@@ -106,7 +150,7 @@ class DashExtractor:
         from .dash import DASH, DEFAULT_MODEL, MODEL_3D
 
         self.max_kpts = max_kpts
-        self.name = "dash3d" if trained_3d else "dash_upright" if upright else self.name
+        self.name = "dash3d" if trained_3d else self.name + "_upright" if upright else self.name
         self.dash = DASH(max_kpts, model=MODEL_3D if trained_3d else DEFAULT_MODEL, pool=2 if trained_3d else 0, threshold=threshold,
                          threads=torch.get_num_threads(), upright=upright)
 
@@ -324,6 +368,12 @@ def get_extractor(name: str, max_kpts: int = 2048):
         return SiftExtractor(max_kpts, root=False)
     if name == "rootsift":
         return SiftExtractor(max_kpts, root=True)
+    if name == "rootsift_upright":
+        return SiftExtractor(max_kpts, root=True, upright=True)
+    if name == "dspsift":
+        return DspSiftExtractor(max_kpts)
+    if name == "orb":
+        return OrbExtractor(max_kpts)
     if name == "dash":
         return DashExtractor(max_kpts)
     if name == "dash_upright":  # no orientation: assumes both photos are upright, as ALIKED does
@@ -334,6 +384,8 @@ def get_extractor(name: str, max_kpts: int = 2048):
         return AlikedExtractor(max_kpts, name=name, detection_threshold=0.01)
     if name == "dash_rootsift":
         return DashRootSiftExtractor(max_kpts)
+    if name == "dash_rootsift_upright":
+        return DashRootSiftExtractor(max_kpts, upright=True)
     if name == "disk":
         return DiskExtractor(max_kpts)
     if name == "aliked":
