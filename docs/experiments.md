@@ -925,6 +925,33 @@ Mean time per pair, MegaDepth-1500 pairs, 8192 upright keypoints, AdaLAM. Intel:
 
 `tests/test_match_i8.py` checks equality with the float matcher for every kernel the processor has. `core.match_kernels()` lists the kernels, `core.use_match_kernel(name)` picks one.
 
+## DASH on a GPU
+
+`src/ssbench/dash/gpu.py` is the whole pair matcher in PyTorch, for NVIDIA (CUDA) and Apple (Metal) graphics processors: pyramid, detector, orientations, descriptors, learned
+scorer, rotation vote, 8-bit descriptor matching, AdaLAM and viewpoint correction. Use `DashPairMatcher(backend="gpu")`; `device="cuda:1"` and so on picks a device. It is never chosen
+by itself, and it raises an error when there is no GPU.
+
+**Not measured yet: speed on a real GPU, and that it runs on one at all.** Everything below ran the same code on PyTorch's CPU device, which checks the results but not the hardware. On a CPU it is
+10 to 20 times slower than the C++ version.
+
+- **8-bit descriptors:** stored and moved as 8-bit numbers. PyTorch has no 8-bit matrix product for GPUs, so the dot products use 32-bit floats. Every sum is a whole number below 2^24, which these
+  hold exactly, so for the same descriptors the nearest neighbours equal those of `native/match_i8.cpp`, ties included (tested).
+- **Keypoints and descriptors** agree closely with the C++ version, not bit for bit: that code uses fast approximations of arctangent and 1/sqrt. On a synthetic scene the median similarity of the descriptors is above 0.9999.
+
+Pose accuracy on random MegaDepth-1500 pairs, 1600 px, 8192 upright keypoints, AdaLAM, PoseLib at 2.5 px, mean over 5 match orders:
+
+| | pairs | AUC@5 / 10 / 20, C++ | AUC@5 / 10 / 20, GPU version | difference at 5 [95%] | matches in common |
+|---|---|---|---|---|---|
+| plain | 200 | 67.7 / 81.5 / 90.4 | 68.2 / 81.8 / 90.6 | +0.5 [-0.1, +1.1] | 99.6% |
+| viewpoint correction | 60 | 58.9 / 72.2 / 83.0 | 59.2 / 72.2 / 82.9 | +0.3 [-1.0, +1.6] | 96.3% |
+
+The two rows use different pairs, so they cannot be compared with each other. No difference is separable from zero.
+
+```
+PYTHONPATH=src python scripts/time_gpu.py --root <dir> --out results/gpu_timing.json
+PYTHONPATH=src python scripts/check_gpu_accuracy.py --root <dir> --pairs 200 --out results/gpu_accuracy.json      # --views --pairs 60 for the second row; --device cpu without a GPU
+```
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
