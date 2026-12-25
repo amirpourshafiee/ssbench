@@ -927,29 +927,46 @@ Mean time per pair, MegaDepth-1500 pairs, 8192 upright keypoints, AdaLAM. Intel:
 
 ## DASH on a GPU
 
-`src/ssbench/dash/gpu.py` is the whole pair matcher in PyTorch, for NVIDIA (CUDA) and Apple (Metal) graphics processors: pyramid, detector, orientations, descriptors, learned
-scorer, rotation vote, 8-bit descriptor matching, AdaLAM and viewpoint correction. Use `DashPairMatcher(backend="gpu")`; `device="cuda:1"` and so on picks a device. It is never chosen
-by itself, and it raises an error when there is no GPU.
+`src/ssbench/dash/gpu.py` runs the whole pair matcher on a graphics processor through PyTorch: pyramid, detector, orientations, 8-bit descriptors, learned scorer, rotation vote, matching, AdaLAM and
+viewpoint correction. Use `DashPairMatcher(backend="gpu")`; `device="cuda:1"` and so on picks a device. It is never chosen by itself, and it raises an error when there is no GPU.
 
-**Not measured yet: speed on a real GPU, and that it runs on one at all.** Everything below ran the same code on PyTorch's CPU device, which checks the results but not the hardware. On a CPU it is
-10 to 20 times slower than the C++ version.
+**On an Apple M1, the only GPU measured, it is at most slightly faster than the C++ version.** Milliseconds per pair, median over 20 MegaDepth-1500 pairs, long side 1600 px, best of 3 (`results/gpu_timing_m1*.json`):
 
-- **8-bit descriptors:** stored and moved as 8-bit numbers. PyTorch has no 8-bit matrix product for GPUs, so the dot products use 32-bit floats. Every sum is a whole number below 2^24, which these
-  hold exactly, so for the same descriptors the nearest neighbours equal those of `native/match_i8.cpp`, ties included (tested).
-- **Keypoints and descriptors** agree closely with the C++ version, not bit for bit: that code uses fast approximations of arctangent and 1/sqrt. On a synthetic scene the median similarity of the descriptors is above 0.9999.
+| | C++, 4 threads | C++, 8 threads | GPU |
+|---|---|---|---|
+| 2048 upright keypoints | 56 | 47 | 41 |
+| 8192 upright keypoints | 110 | 92 | 81 |
+| 8192 keypoints, any rotation | 127 | 103 | 103 |
+| 2048 keypoints, learned scorer | 83 | 70 | 66 |
+| 8192 keypoints, viewpoint correction | 228 | 186 | 190 |
 
-Pose accuracy on random MegaDepth-1500 pairs, 1600 px, 8192 upright keypoints, AdaLAM, PoseLib at 2.5 px, mean over 5 match orders:
+The M1 has the smallest GPU of Apple's M chips. **NVIDIA (CUDA) has not been run at all**: no speed, and no proof that it works beyond the same operations passing on PyTorch's CPU device.
+
+What it took on the M1 (8192 upright keypoints):
+
+- Plain PyTorch operations needed 511 ms, five times the C++ version, because every small step is its own pass over the pyramid's memory. `dash.metal` does each heavy stage in one or two passes: 92 ms.
+  CUDA still uses the plain operations.
+- Comparing in blocks of 8 made the search for the best match in a row 2.5 times faster (6.0 to 2.5 ms per 4412 x 4974 products), with identical results.
+- Two stages are faster on the processor and run there on Apple chips: AdaLAM, in C++, and the photo compression of viewpoint correction, in OpenCV (3 to 6 ms against 18).
+- Dropped: descriptor histograms in on-chip threadgroup memory (4 times slower) and sampling without a buffer (1.7 times slower).
+
+**8-bit descriptors** are stored and moved as 8-bit numbers. PyTorch has no 8-bit matrix product for GPUs, so the dot products use 32-bit floats. Every sum is a whole number below 2^24, which these hold
+exactly, so for the same descriptors the nearest neighbours equal those of `native/match_i8.cpp`, ties included (tested, on the M1 too). Keypoints and descriptors agree with the C++ version closely, not bit for bit.
+
+Pose accuracy on random MegaDepth-1500 pairs, 1600 px, 8192 upright keypoints, AdaLAM, PoseLib at 2.5 px, mean over 5 match orders. These ran on a CPU: the PyTorch operations on its CPU device, the Metal
+kernels compiled as C++ (`tests/metal_shim.py`). On the M1 itself, 99.7% of the matches of the 20 timed pairs were those of the C++ version.
 
 | | pairs | AUC@5 / 10 / 20, C++ | AUC@5 / 10 / 20, GPU version | difference at 5 [95%] | matches in common |
 |---|---|---|---|---|---|
-| plain | 200 | 67.7 / 81.5 / 90.4 | 68.2 / 81.8 / 90.6 | +0.5 [-0.1, +1.1] | 99.6% |
-| viewpoint correction | 60 | 58.9 / 72.2 / 83.0 | 59.2 / 72.2 / 82.9 | +0.3 [-1.0, +1.6] | 96.3% |
+| PyTorch operations | 200 | 67.7 / 81.5 / 90.4 | 68.2 / 81.8 / 90.6 | +0.5 [-0.1, +1.1] | 99.6% |
+| Metal kernels | 200 | 67.7 / 81.5 / 90.4 | 67.4 / 81.3 / 90.4 | -0.3 [-0.7, +0.2] | 99.7% |
+| PyTorch operations, viewpoint correction | 60 | 58.9 / 72.2 / 83.0 | 59.2 / 72.2 / 82.9 | +0.3 [-1.0, +1.6] | 96.3% |
 
-The two rows use different pairs, so they cannot be compared with each other. No difference is separable from zero.
+The last row uses other pairs. No difference is separable from zero.
 
 ```
 PYTHONPATH=src python scripts/time_gpu.py --root <dir> --out results/gpu_timing.json
-PYTHONPATH=src python scripts/check_gpu_accuracy.py --root <dir> --pairs 200 --out results/gpu_accuracy.json      # --views --pairs 60 for the second row; --device cpu without a GPU
+PYTHONPATH=src python scripts/check_gpu_accuracy.py --root <dir> --pairs 200 --out results/gpu_accuracy.json      # --views --pairs 60 for the last row; --device cpu without a GPU
 ```
 
 ## Reading the results

@@ -73,7 +73,7 @@ def compress(img, B, device=None):
 
 def features_in_view(dash, img, B, border=4):
     """Upright DASH features of img seen under B, with positions and sizes in img's own pixels."""
-    g, M = compress(img, B, dash.e if dash.backend == "gpu" else None)
+    g, M = compress(img, B, dash.e if dash.backend == "gpu" and dash.e.compresses else None)
     if min(g.shape) < 48:
         return None
     p, was = dash.e.params, dash.e.params.upright

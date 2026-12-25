@@ -3,6 +3,8 @@
 The same algorithm as native/dash.cpp, stage by stage: pyramid, detector, orientations, descriptors, keypoint scorer, rotation vote,
 matching of 8-bit descriptors and the AdaLAM filter. Everything stays on the device from the photo to the matches.
 
+On Metal the heaviest stages run as hand-written kernels instead (metal.py, dash.metal), and AdaLAM runs in C++ where that is built.
+
 How it differs in form from the C++:
 - All pyramid levels live in one flat buffer, so keypoints of every octave are refined and sampled in one step, not level by level.
 - Loops over keypoints, seeds and trial maps are array operations. Results come back in the order of the C++ version.
@@ -11,6 +13,7 @@ How it differs in form from the C++:
 
 Keypoints and descriptors agree with the C++ closely, not bit for bit: that code uses fast approximations of arctangent and 1/sqrt.
 """
+import os
 import time
 from types import SimpleNamespace
 
@@ -18,8 +21,10 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from .. import adalam
 from ..adalam import FLOOR
 from ..adalam import Params as AdalamParams
+from ..native import core
 from .pure import BRIGHT, DARK, NO, SADDLE, P, Params, vote_rotation
 
 B = 4  # border, in octave pixels, without keypoints
@@ -60,8 +65,10 @@ def _top(key, n):
     return torch.sort(torch.sort(-key, stable=True).indices[:n]).values
 
 
-class Extractor:
+class TorchExtractor:
     """Same interface as the C++ and NumPy extractors. Set `profile` to have timing() report milliseconds per stage (slower: it waits for the device)."""
+
+    compresses = True  # whether views.py should compress photos on the device
 
     def __init__(self, device=None):
         self.dev = pick_device(device)
@@ -147,14 +154,18 @@ class Extractor:
             self._plans[key] = SimpleNamespace(n=n, off=L(c[0]), h=L(c[1]), w=L(c[2]), oct=L(c[3]), lev=L(c[4]), first=L(first), levels=L(levels), s0=self._t(s0), zoom=self._t(2.0 ** np.arange(n)))
         return self._plans[key]
 
-    def set_image(self, img):
-        """img: uint8 array, or a tensor on the device with values from 0 to 255."""
+    def _photo(self, img):
+        """img as a tensor on the device: from a uint8 array, or a tensor there already with values from 0 to 255."""
         if not torch.is_tensor(img):
             if img.ndim != 2 or min(img.shape) < 32 or img.dtype != np.uint8:
                 raise ValueError("expected a 2-D uint8 image of at least 32x32")
             img = torch.from_numpy(np.require(img, requirements=["C", "W"])).to(self.dev)
         if self.params.upsample:
             raise NotImplementedError("upsample needs the C++ extension")
+        return img
+
+    def set_image(self, img):
+        img = self._photo(img)
         self.plan = self._plan(tuple(img.shape))
         self._pyr, base = [], self._blur(img[None, None].float() / 255, float(np.sqrt(max(0.01, self.params.sigma0**2 - 0.25))))
         for o in range(self.plan.n):
@@ -223,15 +234,18 @@ class Extractor:
         o = pl.oct[lev]
         s = pl.s0[o] * torch.exp2((pl.lev[lev] + off[:, 2]) / p.intervals) * pl.zoom[o]
         res = (resp if lap else resp.clamp(min=0).sqrt()) * torch.where(blob, 1.0, p.saddle_weight) * s**p.scale_power
-        k = torch.stack([(cx + off[:, 0]) * pl.zoom[o], (cy + off[:, 1]) * pl.zoom[o], s, torch.zeros_like(s), res], 1)
         t = torch.where(blob, torch.where(tr > 0, DARK, BRIGHT), SADDLE)
-        i = torch.nonzero(good & (resp > thr) & shape).squeeze(1)
-        k, t = k[i], t[i]
-        if 0 < p.max_keypoints < len(k):
-            i = _top(self._balanced(k, img.shape) if p.balance > 0 else k[:, 4], p.max_keypoints)
-            k, t = k[i], t[i]
+        k = torch.stack([(cx + off[:, 0]) * pl.zoom[o], (cy + off[:, 1]) * pl.zoom[o], s, torch.zeros_like(s), res, t.float()], 1)
+        k = self._strongest(k[torch.nonzero(good & (resp > thr) & shape).squeeze(1)], img.shape)
         self._clock("detect")
-        return k, t
+        return k[:, :5], k[:, 5].long()
+
+    def _strongest(self, k, shape):
+        """The max_keypoints rows of k that rank highest."""
+        p = self.params
+        if 0 < p.max_keypoints < len(k):
+            k = k[_top(self._balanced(k, shape) if p.balance > 0 else k[:, 4], p.max_keypoints)]
+        return k
 
     def _balanced(self, k, shape):
         """Response, divided by (1 + rank within the keypoint's grid cell) ^ balance."""
@@ -321,8 +335,16 @@ class Extractor:
         """Dominant gradient direction of every keypoint, and a second one where it is nearly as strong (as an extra keypoint)."""
         if not len(k):
             return k, t
-        NB, m = 36, self.model
         k = torch.cat([k[:, :3], torch.zeros_like(k[:, 3:4]), k[:, 4:]], 1)
+        a, second = self._angles(k)
+        j = torch.nonzero(torch.stack([torch.ones_like(second), second], 1))
+        out = k[j[:, 0]].clone()
+        out[:, 3] = a[j[:, 0], j[:, 1]]
+        return out, t[j[:, 0]]
+
+    def _angles(self, k):
+        """The two strongest directions of each keypoint, and whether the second one counts."""
+        NB, m = 36, self.model
         H = []
         for q in k.split(4096):
             gx, gy = self._gradients(self._sample(q, 0.56 * q[:, 2], q[:, 2], P + 2))
@@ -339,12 +361,7 @@ class Extractor:
         peak = (h > l) & (h >= r) & ((h >= self.params.ori_peak * mx) | (h == mx))
         a = (m.bins + torch.where(peak, 0.5 * (l - r) / torch.where(peak, l + r - 2 * h, 1.0), 0.0)) * (TAU / NB)
         v, i = torch.sort(torch.where(peak, h, -1.0), dim=1, descending=True, stable=True)
-        a, on = torch.where(v[:, :2] > 0, torch.gather(a, 1, i[:, :2]), 0.0), v[:, :2] > 0
-        on = torch.stack([torch.ones_like(on[:, 0]), on[:, 1] & (self.params.ori_peak <= 1)], 1)
-        j = torch.nonzero(on)
-        out = k[j[:, 0]].clone()
-        out[:, 3] = a[j[:, 0], j[:, 1]]
-        return out, t[j[:, 0]]
+        return torch.where(v[:, :2] > 0, torch.gather(a, 1, i[:, :2]), 0.0), (v[:, 1] > 0) & (self.params.ori_peak <= 1)
 
     def _raw(self, k):
         m = self.model
@@ -390,9 +407,8 @@ class Extractor:
         w1, b1, w2 = self.scorer
         rank = torch.empty(n, device=self.dev)
         rank[torch.sort(-k[:, 4], stable=True).indices] = torch.arange(n, device=self.dev, dtype=torch.float32) / max(1, n - 1)
-        sp, xy = np.sqrt(shape[0] * shape[1] / max(1, n)), k[:, :2]
-        near = [torch.stack([(d2 <= (f * sp) ** 2).sum(1) for f in (1.5, 4.5)], 1) for d2 in (((q[:, None] - xy[None]) ** 2).sum(2) for q in xy.split(max(1, MAX_CELLS // max(1, 2 * n))))]
-        near = torch.cat(near).float() if near else torch.zeros((0, 2), device=self.dev)
+        sp = float(np.sqrt(shape[0] * shape[1] / max(1, n)))
+        near = self._crowding(k, 1.5 * sp, 4.5 * sp)
         x = torch.cat([raw, torch.log(k[:, 2:3]), torch.log(k[:, 4:5] + 1e-6), torch.log1p(near), rank[:, None], (t[:, None] == BRIGHT).float()], 1)
         s = (x @ w1.T + b1).clamp(min=0) @ w2
         i = torch.sort(-s, stable=True).indices[: self.params.max_keypoints]
@@ -401,6 +417,14 @@ class Extractor:
         d = self._i8(self._project(raw[i]))
         self._clock("score")
         return k, t[i], d
+
+    def _crowding(self, k, r1, r2):
+        """How many keypoints lie within each of two radii of every keypoint, itself included."""
+        xy, out = k[:, :2], [torch.zeros((0, 2), device=self.dev)]
+        for q in xy.split(max(1, MAX_CELLS // max(1, 2 * len(k)))):
+            d2 = ((q[:, None] - xy[None]) ** 2).sum(2)
+            out.append(torch.stack([(d2 <= r**2).sum(1) for r in (r1, r2)], 1).float())
+        return torch.cat(out)
 
     # ---- NumPy in, NumPy out
     def _in(self, k, t):
@@ -462,12 +486,24 @@ class Extractor:
         return torch.round(a + fy * (b - a))
 
 
+def Extractor(device=None):
+    """The extractor for a device: hand-written kernels on Metal, PyTorch operations elsewhere."""
+    from . import metal
+
+    dev = pick_device(device)
+    return metal.Extractor(dev) if metal.wanted(dev) else TorchExtractor(dev)
+
+
 # ---- matching
 def _nearest(a, b, norm2=0.0):
     """Nearest and second nearest row of b for each row of a, nearest row of a for each row of b (ties to the lower index), and both squared distances.
 
     a and b are 8-bit (or whole-number) descriptors. Vectors of up to 256 dimensions give exact results: no sum reaches 2^24.
     """
+    from . import metal
+
+    if metal.wanted(a.device):
+        return metal.nearest(a, b, norm2)
     na, nb, dev = len(a), len(b), a.device
     a, b = a.float(), b.float()
     sa, sb = ((a * a).sum(1), (b * b).sum(1)) if not norm2 > 0 else (torch.full((na,), float(norm2), device=dev), torch.full((nb,), float(norm2), device=dev))
@@ -553,6 +589,10 @@ def _residual(A, x, u):
 
 def _consensus(k0, k1, nn, ratio, mutual, size0, size1, scales=None, oris=None, q=AdalamParams()):
     """adalam.consensus on the device: (confidence of each match, local maps in the order of their seeds)."""
+    if k0.device.type == "mps" and core is not None:
+        # Its many small steps suit a processor better, and on Apple chips both share one memory (M1: 40 ms on the GPU, 20 in C++)
+        c, m = adalam.consensus(*_host(k0, k1, nn.to(torch.int32), ratio, mutual), size0, size1, *(None if v is None else _host(*v) for v in (scales, oris)), q, n_threads=os.cpu_count())
+        return torch.from_numpy(c).to(k0.device), torch.from_numpy(m)
     dev, f = k0.device, wide(k0.device)
     out, none = torch.zeros(len(k0), device=dev), torch.zeros((0, 9), device=dev)
     r0, r1 = (float(np.sqrt(w * h / q.area_ratio / np.pi)) for w, h in (size0, size1))

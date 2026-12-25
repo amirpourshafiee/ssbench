@@ -1,0 +1,83 @@
+{
+ "device": "mps",
+ "name": "Apple M1",
+ "torch": "2.16.0",
+ "threads": 4,
+ "pairs": 20,
+ "results": {
+  "2048 keypoints, upright": {
+   "cpu_ms": 55.7,
+   "gpu_ms": 41.3,
+   "speedup": 1.35,
+   "shared_matches": 0.9972,
+   "mean_matches": [
+    287.2,
+    286.9
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 12.19,
+    "detect": 12.25,
+    "describe": 8.66,
+    "match": 4.15,
+    "adalam": 4.79,
+    "download": 2.56
+   }
+  },
+  "8192 keypoints, upright": {
+   "cpu_ms": 109.6,
+   "gpu_ms": 81.4,
+   "speedup": 1.35,
+   "shared_matches": 0.9972,
+   "mean_matches": [
+    1042.3,
+    1044.0
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 12.6,
+    "detect": 12.5,
+    "describe": 29.51,
+    "match": 15.43,
+    "adalam": 17.59,
+    "download": 3.28
+   }
+  },
+  "8192 keypoints, any rotation": {
+   "cpu_ms": 126.8,
+   "gpu_ms": 103.9,
+   "speedup": 1.22,
+   "shared_matches": 0.9963,
+   "mean_matches": [
+    1055.0,
+    1053.8
+   ]
+  },
+  "2048 keypoints, learned scorer, upright": {
+   "cpu_ms": 83.2,
+   "gpu_ms": 66.6,
+   "speedup": 1.25,
+   "shared_matches": 0.9987,
+   "mean_matches": [
+    307.2,
+    307.3
+   ],
+   "gpu_stages_ms": {
+    "pyramid": 12.56,
+    "detect": 12.64,
+    "score": 32.07,
+    "match": 5.38,
+    "adalam": 7.98,
+    "download": 3.3
+   }
+  },
+  "8192 keypoints, viewpoint correction, upright": {
+   "cpu_ms": 228.3,
+   "gpu_ms": 191.8,
+   "speedup": 1.19,
+   "shared_matches": 0.9761,
+   "mean_matches": [
+    1224.2,
+    1224.2
+   ]
+  }
+ }
+}
