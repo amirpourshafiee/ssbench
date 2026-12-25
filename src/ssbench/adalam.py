@@ -33,7 +33,9 @@ class Params:
 
 def nearest(a, b, kind_a=None, kind_b=None, norm2=0.0, n_threads=None):
     """For every row of a: nearest row of b of the same kind (-1 if there is none), distance ratio, and whether it is mutual."""
-    a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
+    a, b = np.asarray(a), np.asarray(b)
+    if a.dtype != np.int8 or b.dtype != np.int8:  # 8-bit descriptors have a faster matcher with the same result
+        a, b = a.astype(np.float32, copy=False), b.astype(np.float32, copy=False)
     if len(a) == 0 or len(b) < 2:
         return np.full(len(a), -1, np.int32), np.ones(len(a), np.float32), np.zeros(len(a), bool)
     if core is None:
@@ -42,6 +44,7 @@ def nearest(a, b, kind_a=None, kind_b=None, norm2=0.0, n_threads=None):
 
 
 def nearest_py(a, b, kind_a=None, kind_b=None, norm2=0.0):
+    a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
     nn, ratio, mutual = np.full(len(a), -1, np.int32), np.ones(len(a), np.float32), np.zeros(len(a), bool)
     ka, kb = (np.zeros(len(a), int), np.zeros(len(b), int)) if kind_a is None or kind_b is None else (np.asarray(kind_a), np.asarray(kind_b))
     for g in np.unique(ka):
