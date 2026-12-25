@@ -12,10 +12,9 @@ them then supplies the stretches. The settings were fixed on eight MegaDepth sce
 It gains 1.3 AUC@5 points indoors (ScanNet-1500), next to nothing on MegaDepth-1500 and about 3 on the photos of the Image Matching Challenge 2021,
 for 2 to 2.5 times the time, so it is off by default. See docs/experiments.md, rounds fourteen and fifteen.
 """
-import cv2
 import numpy as np
 
-from .. import adalam
+from . import adalam, filters
 
 STRETCH, SPREAD, TOP = 1.25, 0.35, 3  # least stretch worth a pass; radius of a group (log stretch); passes
 FEW, TILT = 60, 0.5
@@ -52,7 +51,7 @@ def dominant_stretches(maps):
     return out
 
 
-def compress(img, B, device=None):
+def compress(img, B, device=None, threads=None):
     """img under the 2x2 map B (no axis longer than 1), low-passed first so that nothing aliases. Returns the photo and the 2x3 matrix.
     device: a gpu.Extractor that does the work and keeps the photo on its device."""
     _, S, Vt = np.linalg.svd(B)
@@ -68,12 +67,13 @@ def compress(img, B, device=None):
     size = tuple(int(np.ceil(v)) for v in c.max(0) - lo)
     if device is not None:
         return device.compress(img, M, size, k / k.sum()), M
-    return cv2.warpAffine(cv2.filter2D(img, -1, k / k.sum(), borderType=cv2.BORDER_REPLICATE), M, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), M
+    y, x = np.nonzero(k > 1e-5)  # a photo is squeezed along one axis, so most of the kernel is empty
+    return filters.warp(filters.sum_taps(img, x - r, y - r, k[y, x] / k[y, x].sum(), threads), M, size, threads), M
 
 
-def features_in_view(dash, img, B, border=4):
+def features_in_view(dash, img, B, border=4, threads=None):
     """Upright DASH features of img seen under B, with positions and sizes in img's own pixels."""
-    g, M = compress(img, B, dash.e if dash.backend == "gpu" and dash.e.compresses else None)
+    g, M = compress(img, B, dash.e if dash.backend == "gpu" and dash.e.compresses else None, threads)
     if min(g.shape) < 48:
         return None
     p, was = dash.e.params, dash.e.params.upright
@@ -103,7 +103,7 @@ def match_view(dash, img0, img1, f0, f1, A, angle, threads=1):
     first = np.linalg.det(A) <= 1  # the second photo is the coarser one
     r, v = split(A if first else np.linalg.inv(A))
     B = v[:, None] * v[None] * (1 - 1 / r) + np.eye(2) / r  # keeps the axis v, shortens the other one by r
-    f = features_in_view(dash, img0 if first else img1, B if first else turn(-angle) @ B)
+    f = features_in_view(dash, img0 if first else img1, B if first else turn(-angle) @ B, threads=threads)
     if f is None:
         return None
     (k0, t0, d0), (k1, t1, d1) = (f, f1) if first else (f0, f)
@@ -114,13 +114,16 @@ def match_view(dash, img0, img1, f0, f1, A, angle, threads=1):
     return k0[i, :2], k1[nn[i], :2], q[i], maps
 
 
+def alone(p, q, block=1024):
+    """Which points of p have no point of q within SAME pixels."""
+    return np.concatenate([(((p[i:i + block, None] - q[None]) ** 2).sum(2) > SAME**2).all(1) for i in range(0, len(p), block)])
+
+
 def add(kept, new):
     """Appends the matches of `new` that are not within SAME pixels of a kept match in either photo."""
-    from scipy.spatial import cKDTree
-
     if not len(new[0]) or not len(kept[0]):
         return kept if len(kept[0]) else new
-    ok = (cKDTree(kept[0]).query(new[0])[0] > SAME) & (cKDTree(kept[1]).query(new[1])[0] > SAME)
+    ok = alone(new[0], kept[0]) & alone(new[1], kept[1])
     return tuple(np.concatenate([a, b[ok]]) for a, b in zip(kept, new))
 
 

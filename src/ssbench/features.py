@@ -140,12 +140,12 @@ class OrbExtractor:
 
 
 class DashExtractor:
-    """DASH (ssbench.dash). The low detection threshold lets it fill the keypoint budget; responses then rank the keypoints."""
+    """DASH (the dashcv package). The low detection threshold lets it fill the keypoint budget; responses then rank the keypoints."""
 
     name = "dash"
 
     def __init__(self, max_kpts: int = 2048, threshold: float = 0.004, upright: bool = False, trained_3d: bool = False):
-        from .dash import DASH, DEFAULT_MODEL, MODEL_3D
+        from dashcv import DASH, DEFAULT_MODEL, MODEL_3D
 
         self.max_kpts = max_kpts
         self.name = "dash3d" if trained_3d else self.name + "_upright" if upright else self.name

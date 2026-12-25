@@ -1,6 +1,31 @@
-# ssbench: what actually improves on SIFT?
+# DASH: fast image matching without a neural network
 
-[![tests](https://github.com/amirpourshafiee/ssbench/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/amirpourshafiee/ssbench/actions/workflows/tests.yml)
+[![tests](https://github.com/amirpourshafiee/dashcv/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/amirpourshafiee/dashcv/actions/workflows/tests.yml)
+
+DASH finds the same points in two photos. It runs on a CPU in C++, or on a GPU (graphics processing unit), and needs nothing but NumPy.
+
+```bash
+pip install git+https://github.com/amirpourshafiee/dashcv
+```
+
+```python
+from dashcv import DashPairMatcher
+
+points_a, points_b, info = DashPairMatcher(consistent=True).match(photo_a, photo_b)   # grayscale uint8 arrays; any in-plane rotation
+```
+
+- **Options:** `views=True` handles strong changes of viewpoint, for 2 to 2.5 times the time. `match(..., angle=0)` is for photos that are both upright. `backend="gpu"` runs on an
+  NVIDIA or Apple GPU and needs PyTorch: `pip install "dashcv[gpu] @ git+https://github.com/amirpourshafiee/dashcv"`.
+- **Requirements:** Linux or macOS, Python 3.10 or newer, and a C++17 compiler (macOS: `xcode-select --install`; Debian or Ubuntu: `apt install g++`).
+  Without a compiler, or on Windows (not tested there), set `DASHCV_NATIVE=0` before installing. That gives the Python version, about 12 times slower.
+- **Accuracy and speed:** on 17 unseen ETH3D scenes it is about level with ALIKED + LightGlue at a small fraction of the CPU time, and well ahead of SIFT. It is not better everywhere: see
+  the results below, and the limits in [`docs/experiments.md`](docs/experiments.md).
+
+`dash` is another project on the Python package index, hence the name `dashcv`.
+
+# The benchmark behind it: what actually improves on SIFT?
+
+DASH came out of this benchmark, which is the rest of this repository. Its code is in `src/ssbench` and needs a clone, not the pip package.
 
 A tested benchmark of SIFT (Scale-Invariant Feature Transform) against learned local features (ALIKED, DISK, LightGlue) for
 two-view pose estimation on MegaDepth-1500, followed by nine rounds of experiments on rotation, scale robustness and speed, run on a
@@ -71,11 +96,11 @@ k0, k1, info = RotationRobustMatcher().match(img0, img1)   # matched pixels in e
 print(info)  # chosen rotation, match count
 ```
 
-Without a neural network, on a CPU, for photos at any in-plane angle:
+### DASH from a clone
 
 ```python
 import cv2
-from ssbench.dash import DashPairMatcher   # first: pip install pybind11 && bash scripts/build_native.sh
+from dashcv import DashPairMatcher   # first: pip install pybind11 && bash scripts/build_native.sh
 
 k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("photo1.jpg", 0))
 ```
@@ -112,9 +137,9 @@ The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(
 | `src/ssbench/pipeline.py` | the best pipeline as one class |
 | `src/ssbench/bench_megadepth.py`, `bench_rotated.py`, `bench_synth.py` | the benchmarks |
 | `src/ssbench/finetune.py`, `steerer.py`, `detector.py`, `refine.py`, `diagnose.py` | the experiments |
-| `src/ssbench/dash/` | the DASH feature and `DashPairMatcher` |
-| `src/ssbench/dash/gpu.py`, `kernels.py`, `dash.metal`, `cuda.py`, `scripts/time_gpu.py`, `scripts/check_gpu_accuracy.py`, `scripts/modal_gpu.py` | DASH on an NVIDIA or Apple GPU, its timing, and its accuracy against the C++ version |
-| `src/ssbench/adalam.py`, `bench_adalam.py` | the AdaLAM match filter for any feature, and its benchmark |
+| `src/dashcv/` | the DASH feature and `DashPairMatcher` |
+| `src/dashcv/gpu.py`, `kernels.py`, `dash.metal`, `cuda.py`, `scripts/time_gpu.py`, `scripts/check_gpu_accuracy.py`, `scripts/modal_gpu.py` | DASH on an NVIDIA or Apple GPU, its timing, and its accuracy against the C++ version |
+| `src/dashcv/adalam.py`, `bench_adalam.py` | the AdaLAM match filter for any feature, and its benchmark |
 | `src/ssbench/lg_train.py`, `bench_lightglue_dash.py`, `scripts/modal_lightglue.py` | training LightGlue on DASH descriptors, its test, and the job for a rented GPU |
 | `src/ssbench/imc.py`, `docs/imc_protocol.md`, `scripts/run_imc.sh` | the test on unseen photos and the rules fixed before it |
 | `src/ssbench/eth3d.py`, `docs/eth3d_protocol.md`, `scripts/run_eth3d.py`, `scripts/report_eth3d.py` | the second test on unseen photos, with ORB, DSP-SIFT and the contribution of each part |
@@ -125,7 +150,7 @@ The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(
 | `docs/experiments.md` | **the full experiment log**: all sixteen rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
-Tests: `PYTHONPATH=src:tests python -m pytest -q`. GitHub runs them on Linux x86, Linux ARM and an Apple silicon Mac for every pull request, with and without the C++ core (`.github/workflows/tests.yml`). Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`
+Tests: `PYTHONPATH=src:tests python -m pytest -q`. GitHub runs them on Linux x86, Linux ARM and an Apple silicon Mac for every pull request, with and without the C++ core (`.github/workflows/tests.yml`), and builds and checks the pip packages when their contents change (`packages.yml`). Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`
 (the exact command is in the experiment log).
 
 ## License and credits

@@ -3,9 +3,9 @@ import numpy as np
 import pytest
 import torch
 
-from ssbench import adalam
+from dashcv import adalam
 from ssbench.features import Features
-from ssbench.native import core
+from dashcv.native import core
 
 SIZE = (1000, 800)
 needs_native = pytest.mark.skipif(core is None, reason="native extension not built")

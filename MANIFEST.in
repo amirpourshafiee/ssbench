@@ -1,0 +1,2 @@
+include scripts/build_native.sh scripts/check_install.py native/*.hpp
+prune tests

@@ -20,8 +20,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from ..adalam import FLOOR
-from ..adalam import Params as AdalamParams
+from .adalam import FLOOR
+from .adalam import Params as AdalamParams
 from .pure import BRIGHT, DARK, NO, SADDLE, P, Params, vote_rotation
 
 B = 4  # border, in octave pixels, without keypoints

@@ -1,4 +1,4 @@
-"""Runs src/ssbench/dash/dash.metal without a Mac: the Metal language is a C++ dialect, so with a few definitions g++ or clang++ compiles the same file.
+"""Runs src/dashcv/dash.metal without a Mac: the Metal language is a C++ dialect, so with a few definitions g++ or clang++ compiles the same file.
 
 It checks the logic of the kernels, not Apple's compiler or hardware. Threads run one after the other.
 """

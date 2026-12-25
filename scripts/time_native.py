@@ -8,8 +8,9 @@ import numpy as np
 import skimage.data as sd
 import torch
 
-from ssbench import analysis, dash_train, detector, geometry, matching, metrics, native, refine
-from ssbench.dash import DashPairMatcher
+from dashcv import native
+from ssbench import analysis, dash_train, detector, geometry, matching, metrics, refine
+from dashcv import DashPairMatcher
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--root")
@@ -47,7 +48,7 @@ P, s = r.uniform(0, 1000, (8000, 2)).astype(np.float32), np.sort(r.random(8000).
 row("point spreading (ANMS), 8000", lambda: detector.anms_radius_py(P, s), lambda: native.core.anms_radius(P, s, 1.0, native.threads()))
 k = np.c_[P, np.ones((8000, 1)), r.random((8000, 1)), s].astype(np.float32)
 row("crowding counts, 8000", lambda: dash_train.context_py(k, (1000, 1000)), lambda: dash_train.context(k, (1000, 1000)))
-from ssbench import adalam
+from dashcv import adalam
 
 k0 = r.uniform(0, 1600, (8192, 2)).astype(np.float32)
 k1, rt = (k0 * 1.1 + r.normal(0, 1, k0.shape)).astype(np.float32), r.uniform(.5, 1, 8192).astype(np.float32)

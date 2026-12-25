@@ -2,8 +2,9 @@
 import numpy as np
 import pytest
 
-from ssbench import adalam, matching, native
-from ssbench.dash import DashPairMatcher
+from dashcv import adalam, native
+from ssbench import matching
+from dashcv import DashPairMatcher
 
 core = native.core
 pytestmark = pytest.mark.skipif(core is None, reason="C++ extension not built")
