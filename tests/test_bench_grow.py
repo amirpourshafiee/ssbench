@@ -25,7 +25,7 @@ def test_report_compares_with_plain_and_with_twice_the_keypoints():
     r = row(t, "twice, saddles, growing")
     assert "100.0 / 100.0 / 100.0" in r[2] and "+100.0 [+100.0, +100.0]" in r[3] and "+49.0 [+49.0, +49.0]" in r[4]  # the curve rises from 0 to the first of 24 pairs
     assert "poselib 1" in r[5] and "poselib 2.5" in row(t, "DASH + AdaLAM")[5]
-    assert "Growing on top of twice the keypoints and saddles: +100.0" in t and "whole scenes resampled: minus plain +100.0" in t
+    assert "Growing on top of twice the keypoints and saddles: +100.0" in t and t.count("whole scenes resampled: minus plain +100.0") == 1
     assert "| s0 (4) | 0.0 | 56.2 | 0.0 | 0.0 | 0.0 | 100.0 |" in t
 
 
@@ -34,6 +34,17 @@ def test_report_adds_stored_errors_of_other_methods():
     t = B.report(results({B.MAIN: 0.0}), old, {"other": {str(i): [77, 90.0, 90.0, 90.0] for i in range(24)}})
     assert "0.0 / 0.0 / 0.0" in row(t, "other")[2] and " 77 " in row(t, "other")[6]  # the match count is not an error
     assert "- Twice, saddles, growing minus other: +100.0 [+100.0, +100.0]." in t and "minus other +100.0" in t
+
+
+def test_report_can_use_another_estimator():
+    old, new = results({"DASH + AdaLAM": 90.0, "twice the keypoints": 90.0}), results({B.MAIN: 90.0})
+    for res, e in ((old, 0.0), (new, 90.0)):
+        for v in res["configs"].values():
+            for r in v.values():
+                r["err"]["magsac 0.25"] = [e, e]
+    assert "+0.0 [+0.0, +0.0]" in row(B.report(new, old), B.MAIN)[3]
+    r = row(B.report(new, old, estimator="magsac 0.25"), B.MAIN)
+    assert "-100.0 [-100.0, -100.0]" in r[3] and "magsac 0.25" in r[5]
 
 
 def test_report_refuses_other_pairs_and_missing_ones():

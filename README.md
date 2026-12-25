@@ -29,9 +29,12 @@ The failures are large zoom-ins, where the zoomed image has little detail left.
 
 ![Large zoom](results/figures/final_scale.png)
 
-**5. DASH: a fast CPU feature that beats plain ALIKED, but not ALIKED + LightGlue.**
+**5. DASH: a fast CPU feature that beats plain ALIKED. In its slowest setting it keeps up with ALIKED + LightGlue.**
 **On unseen photos** (Image Matching Challenge 2021, rules fixed beforehand, round fifteen) DASH scores 62.5 AUC@5 on nine landmarks: 4.7 behind ALIKED + LightGlue at about a tenth of the CPU time,
-2.7 ahead of plain ALIKED, 2.9 ahead of XFeat with LighterGlue. With viewpoint correction (`views=True`, about 2.5 times slower, scored in a second look) it reaches 66.0, 1.2 behind. The numbers below come from sets that partly informed its design and are more favourable. DASH is a C++ feature added in rounds seven to ten.
+2.7 ahead of plain ALIKED, 2.9 ahead of XFeat with LighterGlue. With viewpoint correction (`views=True`, about 2.5 times slower, scored in a second look) it reaches 66.0, 1.2 behind.
+With twice the keypoints, saddle points, match growing and viewpoint correction (third look, round sixteen; 1.2 s per pair on 2 cores, no neural network) it reaches 68.7: 1.5 [+0.7, +2.4] ahead of ALIKED + LightGlue over pairs,
+though not surely for other landmarks (-0.8 to +4.1 over whole scenes). On the challenge's park videos (68.5 against 69.3) and on MegaDepth-1500 (66.6 against 65.8) the two cannot be told apart. That holds for poses from PoseLib;
+with OpenCV's MAGSAC++ growing does not help, and ALIKED + LightGlue stays ahead on MegaDepth-1500 (63.1 against 60.3). The numbers below come from sets that partly informed its design and are more favourable. DASH is a C++ feature added in rounds seven to ten.
 For upright photos with 8192 keypoints it scores 57.8 AUC@5 on MegaDepth-1500, against 54.7 for ALIKED at its best setting (+3.1 [+2.2, +4.2]). On ScanNet-1500,
 used for no choice, it scores 13.9 against 12.0 (+1.9 [+1.1, +2.8]). These are means over 5 match orders, which matter: one order moves a score by up to
 about 1 point. At an equal 2048 keypoints on MegaDepth the two are level. A pair takes 0.2 s on 2 cores, against 5 s.
@@ -76,6 +79,12 @@ import cv2
 from ssbench.dash import DashPairMatcher   # first: pip install pybind11 && bash scripts/build_native.sh
 
 k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("photo1.jpg", 0))
+
+# more accurate and 2.5 times slower: saddle points where blobs run out, and match growing. Helped most on photos of about 900 px.
+# Estimate the pose with PoseLib, not with OpenCV's MAGSAC++ (docs/experiments.md, round sixteen)
+DashPairMatcher(16384, saddles=True, grow=True)
+# most accurate and 5 times slower
+DashPairMatcher(16384, saddles=True, grow=True, views=True)
 ```
 
 The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(backend="gpu")`, with the same accuracy. Per pair at 8192 keypoints, against C++ on
@@ -112,6 +121,7 @@ The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(
 | `src/ssbench/finetune.py`, `steerer.py`, `detector.py`, `refine.py`, `diagnose.py` | the experiments |
 | `src/ssbench/dash/` | the DASH feature and `DashPairMatcher` |
 | `src/ssbench/dash/gpu.py`, `kernels.py`, `dash.metal`, `cuda.py`, `scripts/time_gpu.py`, `scripts/check_gpu_accuracy.py`, `scripts/modal_gpu.py` | DASH on an NVIDIA or Apple GPU, its timing, and its accuracy against the C++ version |
+| `src/ssbench/dash/views.py`, `dash/grow.py`, `native/grow.cpp`, `bench_views.py`, `bench_grow.py`, `scripts/report_grow.sh`, `scripts/time_grow.py` | viewpoint correction and match growing for DASH, their benchmarks, report and timing |
 | `src/ssbench/adalam.py`, `bench_adalam.py` | the AdaLAM match filter for any feature, and its benchmark |
 | `src/ssbench/lg_train.py`, `bench_lightglue_dash.py`, `scripts/modal_lightglue.py` | training LightGlue on DASH descriptors, its test, and the job for a rented GPU |
 | `src/ssbench/imc.py`, `docs/imc_protocol.md`, `scripts/run_imc.sh` | the test on unseen photos and the rules fixed before it |
@@ -119,7 +129,7 @@ The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(
 | `native/`, `scripts/build_native.sh` | optional C++ core for DASH and the slow numeric loops (needs a C++17 compiler and pybind11). Without it, everything runs in Python |
 | `checkpoints/` | fine-tuned weights (v1 to v3) and fitted steerers |
 | `results/` | raw per-pair results (JSON), reports and figures |
-| `docs/experiments.md` | **the full experiment log**: all fifteen rounds, every table, and the commands that reproduce them |
+| `docs/experiments.md` | **the full experiment log**: all sixteen rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
 Tests: `PYTHONPATH=src:tests python -m pytest -q`. Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`

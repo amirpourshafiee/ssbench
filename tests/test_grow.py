@@ -152,10 +152,12 @@ def test_matcher_grows_nothing_from_nothing(backend):
 
 
 def test_too_few_matches_are_returned_as_they_are():
-    x = np.random.default_rng(0).uniform(0, 100, (5, 2)).astype(np.float32)
-    a, b = G.extend(None, None, None, None, x, x + 1, np.full(5, 0.5), (100, 100), (100, 100))
-    np.testing.assert_array_equal(a, x)
-    np.testing.assert_array_equal(b, x + 1)
+    k = np.zeros((9, 5), np.float32)
+    for n, k0, k1 in ((5, k, k), (0, k, k), (30, k[:0], k), (30, k, k[:0])):
+        x = np.random.default_rng(0).uniform(0, 100, (n, 2)).astype(np.float32)
+        a, b = G.extend(None, None, k0, k1, x, x + 1, np.full(n, 0.5), (100, 100), (100, 100))
+        np.testing.assert_array_equal(a, x)
+        np.testing.assert_array_equal(b, x + 1)
 
 
 def test_grow_takes_a_limit():
@@ -165,11 +167,12 @@ def test_grow_takes_a_limit():
     assert 40 < n[100] <= 200 < n[True] <= n[10**6]
 
 
-def test_grow_on_the_gpu_backend_uses_cpu_pyramids():
+@pytest.mark.parametrize("views", [False, True])
+def test_grow_on_the_gpu_backend_uses_cpu_pyramids(views):
     pytest.importorskip("torch")
     img = texture()
-    w, M = tilted(img, 0.6, 1.3)
-    x, y, info = DashPairMatcher(1000, threads=1, backend="gpu", device="cpu", saddles=True, grow=True).match(img, w, angle=0.0)
+    w, M = tilted(img, 0.6, 1.7)
+    x, y, info = DashPairMatcher(1000, threads=1, backend="gpu", device="cpu", saddles=True, grow=True, views=views).match(img, w, angle=0.0)
     assert info["grown"].sum() > 200 and correct(x, y, M, 1.0).mean() > 0.9
 
 

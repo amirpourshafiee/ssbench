@@ -8,8 +8,11 @@ The matcher leaves matches, and AdaLAM an affine map for the neighbourhood of ea
    They count as matched if the patches correlate by more than 0.8. New matches help predict others in a second round. Both photos take turns.
 
 A grown match pairs a keypoint of one photo with a computed place in the other, where no keypoint need be. Growing matches from seeds is an old
-idea (Lhuillier and Quan 2002; Cech, Matas and Perdoch 2008). C++ in native/grow.cpp, NumPy versions here (suffix _py), about 15 times slower.
-See docs/experiments.md, round sixteen, for what it gains and costs.
+idea (Lhuillier and Quan 2002; Čech, Matas and Perďoch 2008). C++ in native/grow.cpp, NumPy versions here (suffix _py), about 15 times slower.
+
+With saddle points and twice the keypoints it adds 1.6 AUC@5 points on the landmarks of the Image Matching Challenge 2021 and 1.2 on ScanNet-1500,
+for about 1.4 times the time, when PoseLib estimates the pose. With OpenCV's MAGSAC++ it does not pay (1.2 points lost on MegaDepth-1500). So it is
+off by default. See docs/experiments.md, round sixteen.
 """
 import numpy as np
 
@@ -52,7 +55,7 @@ def extend(e0, e1, k0, k1, x, y, ratio, size0, size1, n_threads=1, most=None):
 
     n, most = len(x), MOST if most is None else most
     x, y = np.asarray(x, np.float32).reshape(-1, 2), np.asarray(y, np.float32).reshape(-1, 2)
-    if n < FEW:
+    if n < FEW or not len(k0) or not len(k1):  # viewpoint correction can find matches where the photos themselves have no keypoints
         return x, y
     conf, maps = adalam.consensus(x, y, np.arange(n, dtype=np.int32), np.asarray(ratio, np.float32), np.ones(n, bool), size0, size1, n_threads=n_threads)
     maps = maps[_det(maps[:, 4:8]) > 1e-3]
