@@ -769,6 +769,8 @@ All 1500 pairs of each set, 2048 keypoints at most, mean over 3 match orders, AU
 - DASH's best outdoor result is still 8192 upright keypoints with AdaLAM (60.9, round ten), which needs no network.
 - **Possible causes, none tested:** training photos of about 800 px against 1600 px in the test, a learning rate twice that of the small run, about 45,000 distinct pairs seen 14 times each, and LightGlue's stock weights having had far more varied training. The detector may also set the limit.
 
+**Correction (added later):** `--seed` did not cover the random changes made to each training pair (swap, zoom, choice of keypoints), so the runs above cannot be repeated exactly. Fixed after they were made; the scores were measured on the saved weights and stand.
+
 ## Round thirteen: XFeat, and a correction about the pose estimator
 
 XFeat (Potje et al., CVPR 2024) is the main rival for fast matching on a CPU. `src/ssbench/xfeat.py` runs the authors' code and weights, `bench_xfeat.py` the comparison.

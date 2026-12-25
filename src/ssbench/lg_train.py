@@ -152,7 +152,8 @@ class Pairs(torch.utils.data.Dataset):
 
     def __getitem__(self, q):
         s, p = self.idx[q]
-        z, rng = self.S[s], np.random.default_rng()
+        # drawn from PyTorch's generator, which train() seeds (also in loader workers), so that a seed repeats a run
+        z, rng = self.S[s], np.random.default_rng(int(torch.randint(2 ** 62, ()))) if self.train else None
         v, g = [z["i"][p], z["j"][p]], [z["gt0"][p], z["gt1"][p]]
         if self.train and rng.random() < .5:
             v, g = v[::-1], g[::-1]
