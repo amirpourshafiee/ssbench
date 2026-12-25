@@ -6,45 +6,45 @@
  "pairs": 20,
  "results": {
   "2048 keypoints, upright": {
-   "cpu_ms": 57.0,
-   "gpu_ms": 23.1,
-   "speedup": 2.46,
+   "cpu_ms": 63.1,
+   "gpu_ms": 23.6,
+   "speedup": 2.67,
    "shared_matches": 0.9973,
    "mean_matches": [
     325.6,
     325.8
    ],
    "gpu_stages_ms": {
-    "pyramid": 6.42,
-    "detect": 4.77,
-    "describe": 2.71,
-    "match": 1.65,
-    "adalam": 7.69,
-    "download": 0.5
+    "pyramid": 7.64,
+    "detect": 5.83,
+    "describe": 3.4,
+    "match": 1.96,
+    "adalam": 4.87,
+    "download": 0.53
    }
   },
   "8192 keypoints, upright": {
-   "cpu_ms": 95.5,
-   "gpu_ms": 40.0,
-   "speedup": 2.39,
+   "cpu_ms": 96.4,
+   "gpu_ms": 36.1,
+   "speedup": 2.67,
    "shared_matches": 0.9957,
    "mean_matches": [
     1172.2,
     1170.8
    ],
    "gpu_stages_ms": {
-    "pyramid": 5.2,
-    "detect": 4.28,
-    "describe": 15.14,
-    "match": 5.15,
-    "adalam": 9.48,
-    "download": 1.16
+    "pyramid": 5.1,
+    "detect": 4.45,
+    "describe": 15.16,
+    "match": 5.33,
+    "adalam": 5.51,
+    "download": 1.12
    }
   },
   "8192 keypoints, any rotation": {
-   "cpu_ms": 101.0,
-   "gpu_ms": 45.4,
-   "speedup": 2.23,
+   "cpu_ms": 112.6,
+   "gpu_ms": 42.7,
+   "speedup": 2.64,
    "shared_matches": 0.9966,
    "mean_matches": [
     1175.4,
@@ -52,28 +52,28 @@
    ]
   },
   "2048 keypoints, learned scorer, upright": {
-   "cpu_ms": 84.6,
-   "gpu_ms": 34.6,
-   "speedup": 2.44,
+   "cpu_ms": 94.0,
+   "gpu_ms": 32.0,
+   "speedup": 2.94,
    "shared_matches": 0.9981,
    "mean_matches": [
     355.6,
     355.6
    ],
    "gpu_stages_ms": {
-    "pyramid": 5.16,
-    "detect": 4.27,
-    "score": 16.13,
-    "match": 1.58,
-    "adalam": 7.85,
-    "download": 0.49
+    "pyramid": 5.05,
+    "detect": 4.32,
+    "score": 16.23,
+    "match": 1.85,
+    "adalam": 4.68,
+    "download": 0.55
    }
   },
   "8192 keypoints, viewpoint correction, upright": {
-   "cpu_ms": 188.7,
-   "gpu_ms": 85.0,
-   "speedup": 2.22,
-   "shared_matches": 0.9701,
+   "cpu_ms": 204.9,
+   "gpu_ms": 74.6,
+   "speedup": 2.75,
+   "shared_matches": 0.97,
    "mean_matches": [
     1356.3,
     1354.2

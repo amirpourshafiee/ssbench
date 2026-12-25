@@ -6,45 +6,45 @@
  "pairs": 20,
  "results": {
   "2048 keypoints, upright": {
-   "cpu_ms": 45.7,
-   "gpu_ms": 14.8,
-   "speedup": 3.09,
+   "cpu_ms": 43.3,
+   "gpu_ms": 11.9,
+   "speedup": 3.63,
    "shared_matches": 0.9973,
    "mean_matches": [
     325.6,
     325.8
    ],
    "gpu_stages_ms": {
-    "pyramid": 3.09,
-    "detect": 3.0,
+    "pyramid": 3.12,
+    "detect": 2.98,
     "describe": 1.29,
-    "match": 1.29,
-    "adalam": 5.78,
-    "download": 0.31
+    "match": 1.23,
+    "adalam": 3.03,
+    "download": 0.3
    }
   },
   "8192 keypoints, upright": {
-   "cpu_ms": 77.3,
-   "gpu_ms": 19.9,
-   "speedup": 3.89,
+   "cpu_ms": 69.3,
+   "gpu_ms": 16.9,
+   "speedup": 4.1,
    "shared_matches": 0.9957,
    "mean_matches": [
     1172.2,
     1170.8
    ],
    "gpu_stages_ms": {
-    "pyramid": 3.13,
-    "detect": 3.08,
+    "pyramid": 3.12,
+    "detect": 3.06,
     "describe": 3.35,
     "match": 3.36,
-    "adalam": 6.48,
-    "download": 0.52
+    "adalam": 3.55,
+    "download": 0.5
    }
   },
   "8192 keypoints, any rotation": {
-   "cpu_ms": 86.1,
-   "gpu_ms": 24.1,
-   "speedup": 3.57,
+   "cpu_ms": 81.9,
+   "gpu_ms": 21.4,
+   "speedup": 3.82,
    "shared_matches": 0.9966,
    "mean_matches": [
     1175.4,
@@ -52,28 +52,28 @@
    ]
   },
   "2048 keypoints, learned scorer, upright": {
-   "cpu_ms": 71.4,
-   "gpu_ms": 17.9,
-   "speedup": 3.98,
+   "cpu_ms": 68.8,
+   "gpu_ms": 15.4,
+   "speedup": 4.46,
    "shared_matches": 0.9981,
    "mean_matches": [
     355.6,
     355.6
    ],
    "gpu_stages_ms": {
-    "pyramid": 3.09,
-    "detect": 2.96,
-    "score": 4.55,
-    "match": 1.23,
-    "adalam": 5.83,
-    "download": 0.31
+    "pyramid": 3.2,
+    "detect": 3.08,
+    "score": 4.56,
+    "match": 1.24,
+    "adalam": 3.11,
+    "download": 0.3
    }
   },
   "8192 keypoints, viewpoint correction, upright": {
-   "cpu_ms": 162.3,
-   "gpu_ms": 41.2,
-   "speedup": 3.94,
-   "shared_matches": 0.9701,
+   "cpu_ms": 153.4,
+   "gpu_ms": 36.2,
+   "speedup": 4.24,
+   "shared_matches": 0.97,
    "mean_matches": [
     1356.3,
     1354.2

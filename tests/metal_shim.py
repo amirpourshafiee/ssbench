@@ -12,11 +12,14 @@ import torch
 PRELUDE = """
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 typedef unsigned int uint; struct uint2 { uint x, y; }; struct atomic_uint { uint v; }; enum { memory_order_relaxed };
 using std::max; using std::min; using std::sqrt; using std::fabs; using std::floor; using std::log2; using std::exp2; using std::exp; using std::pow; using std::cos; using std::sin; using std::atan2;
 static inline float rsqrt(float x) { return 1 / std::sqrt(x); }
 static inline float clamp(float x, float a, float b) { return std::min(std::max(x, a), b); }
 static inline uint atomic_fetch_add_explicit(atomic_uint* p, uint n, int) { uint v = p->v; p->v += n; return v; }
+static inline uint atomic_fetch_max_explicit(atomic_uint* p, uint n, int) { uint v = p->v; p->v = std::max(v, n); return v; }
+template <class T, class U> static inline T as_type(U x) { T y; std::memcpy(&y, &x, sizeof y); return y; }
 #define kernel static
 #define device
 #define thread

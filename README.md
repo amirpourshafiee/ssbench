@@ -79,7 +79,7 @@ k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("
 ```
 
 The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(backend="gpu")`, with the same accuracy. Per pair at 8192 keypoints, against C++ on
-8 threads: NVIDIA A100 21 ms against 104, A10 20 against 77, T4 40 against 96, Apple M1 81 against 92. See "DASH on a GPU" in `docs/experiments.md`.
+8 threads: NVIDIA A100 18 ms against 85, A10 17 against 69, T4 36 against 96, Apple M1 78 against 88. See "DASH on a GPU" in `docs/experiments.md`.
 
 `RotationRobustMatcher(steer=False)` uses the full 4-way rotation search instead of steer2.
 

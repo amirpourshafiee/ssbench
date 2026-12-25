@@ -211,6 +211,31 @@ def test_repeated_positions_count_once(dev):
     assert not c[:40].any() and not d[:40].any() and len(m) == len(n)
 
 
+@pytest.mark.parametrize("use", ["", "scales", "oris", "scales oris"])
+@pytest.mark.parametrize("wrong", [0.3, 0.8, 0.93])
+def test_adalam_equals_cpp_in_detail(dev, use, wrong):
+    """The same matches kept with the same confidence, and the same local maps: also with few good matches, and with scales and angles that rule many out."""
+    r = np.random.default_rng(5)
+    s = planar_matches(V.turn(0.2) @ axis_squeeze(0.5, 1.6), n=2500, seed=5, wrong=wrong)
+    s["k1"] += r.normal(0, 1.5, s["k1"].shape).astype(np.float32)
+    s["mutual"] = r.random(2500) < 0.8
+    if "scales" in use:
+        s["scales"] = tuple(np.exp(r.normal(0, 0.3, 2500)).astype(np.float32) for _ in range(2))
+    if "oris" in use:
+        s["oris"] = tuple(r.normal(0, 0.4, 2500).astype(np.float32) for _ in range(2))
+    (c, m), (d, n) = adalam.consensus(**s), matcher(dev).consensus(**s)
+    if (wrong, use) != (0.93, "scales oris"):
+        assert (c > 0).sum() > 40
+    both = (c > 0) & (d > 0)
+    assert ((c > 0) != (d > 0)).sum() <= 0.01 * (c > 0).sum() + 1
+    if both.any():
+        assert (np.abs(c[both] / d[both] - 1) < 1e-3).mean() > 0.97
+        assert abs(len(m) - len(n)) <= 1
+    if len(m) == len(n) and len(m):
+        np.testing.assert_array_equal(m[:, :4], n[:, :4])
+        assert np.median(np.abs(m[:, 4:8] - n[:, 4:8])) < 1e-4
+
+
 def test_adalam_without_anything_to_agree_on(dev):
     s = planar_matches(np.eye(2), n=100, wrong=1.0)
     c, m = matcher(dev).consensus(**s)
@@ -299,7 +324,7 @@ def test_kernels_compile_for_nvidia(dev):
     except OSError:
         pytest.skip("no NVRTC")
     code, found = cuda.translate((Path(K.__file__).parent / "dash.metal").read_text())
-    assert len(found) == 10 and len(cuda.compile_cuda(code, "sm_75")) > 1000
+    assert len(found) == 19 and len(cuda.compile_cuda(code, "sm_75")) > 1000
     with pytest.raises(RuntimeError, match="error"):
         cuda.compile_cuda(code + " nonsense", "sm_75")
 

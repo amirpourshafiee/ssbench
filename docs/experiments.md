@@ -930,39 +930,42 @@ Mean time per pair, MegaDepth-1500 pairs, 8192 upright keypoints, AdaLAM. Intel:
 `src/ssbench/dash/gpu.py` runs the whole pair matcher on a graphics processor through PyTorch: pyramid, detector, orientations, 8-bit descriptors, learned scorer, rotation vote, matching, AdaLAM and
 viewpoint correction. Use `DashPairMatcher(backend="gpu")`; `device="cuda:1"` and so on picks a device. It is never chosen by itself, and it raises an error when there is no GPU.
 
-**It gives the same accuracy as the C++ version and is 2 to 5 times faster on the three NVIDIA GPUs tried, but at most slightly faster on an Apple M1.** Milliseconds per pair, median over 20 MegaDepth-1500 pairs,
+**It gives the same accuracy as the C++ version and is 2.6 to 5 times faster on the three NVIDIA GPUs tried, but at most slightly faster on an Apple M1.** Milliseconds per pair, median over 20 MegaDepth-1500 pairs,
 long side 1600 px, best of 3. NVIDIA GPUs rented at Modal (`scripts/modal_gpu.py`), C++ on 8 processor cores of the same machine / GPU (`results/gpu_timing_{t4,a10,a100}.json`). The machines have
 different processors, so compare within a column:
 
 | | T4 | A10 | A100 |
 |---|---|---|---|
-| 2048 upright keypoints | 57 / 23 | 46 / 15 | 70 / 17 |
-| 8192 upright keypoints | 96 / 40 | 77 / 20 | 104 / 21 |
-| 8192 keypoints, any rotation | 101 / 45 | 86 / 24 | 120 / 26 |
-| 2048 keypoints, learned scorer | 85 / 35 | 71 / 18 | 77 / 20 |
-| 8192 keypoints, viewpoint correction | 189 / 85 | 162 / 41 | 204 / 43 |
+| 2048 upright keypoints | 63 / 24 | 43 / 12 | 60 / 14 |
+| 8192 upright keypoints | 96 / 36 | 69 / 17 | 85 / 18 |
+| 8192 keypoints, any rotation | 113 / 43 | 82 / 21 | 110 / 23 |
+| 2048 keypoints, learned scorer | 94 / 32 | 69 / 15 | 80 / 16 |
+| 8192 keypoints, viewpoint correction | 205 / 75 | 153 / 36 | 192 / 37 |
 
-The A100 gains nothing over the A10: AdaLAM, which is still many small PyTorch steps, takes about 7 ms on both, a third of the total.
+The A100 gains nothing over the A10: on both, the five main stages take 2 to 4 ms each, and starting the work on the GPU costs about as much as doing it.
 
 Apple M1, 20 other pairs of the benchmark (`results/gpu_timing_m1*.json`):
 
 | | C++, 4 threads | C++, 8 threads | GPU |
 |---|---|---|---|
-| 2048 upright keypoints | 56 | 47 | 41 |
-| 8192 upright keypoints | 110 | 92 | 81 |
-| 8192 keypoints, any rotation | 127 | 103 | 103 |
-| 2048 keypoints, learned scorer | 83 | 70 | 66 |
-| 8192 keypoints, viewpoint correction | 228 | 186 | 190 |
+| 2048 upright keypoints | 54 | 47 | 42 |
+| 8192 upright keypoints | 108 | 88 | 78 |
+| 8192 keypoints, any rotation | 126 | 102 | 99 |
+| 2048 keypoints, learned scorer | 81 | 70 | 67 |
+| 8192 keypoints, viewpoint correction | 224 | 185 | 186 |
 
 The M1 has the smallest GPU of Apple's M chips.
 
 What it took (8192 upright keypoints):
 
-- On the M1, plain PyTorch operations needed 511 ms, five times the C++ version, because every small step is its own pass over the pyramid's memory. `dash.metal` does each heavy stage in one or two passes: 92 ms.
-- The same file runs on NVIDIA GPUs: `cuda.py` translates it and compiles it when first used (about a second), with the compiler that comes with PyTorch. Plain operations against kernels: T4 145 / 40 ms, A10 81 / 20,
-  A100 58 / 21 (`results/gpu_timing_*_plain.json`). Without that compiler, a warning says that the plain operations are used. `SSBENCH_KERNELS=0` asks for them.
+- On the M1, plain PyTorch operations needed 511 ms, five times the C++ version, because every small step is its own pass over the pyramid's memory. `dash.metal` does each heavy stage in one or two passes: 92 ms at first, 78 now.
+- The same file runs on NVIDIA GPUs: `cuda.py` translates it and compiles it when first used (about a second), with the compiler that comes with PyTorch. Plain operations against kernels: T4 145 / 36 ms, A10 81 / 17,
+  A100 58 / 18 (`results/gpu_timing_*_plain.json`). Without that compiler, a warning says that the plain operations are used. `SSBENCH_KERNELS=0` asks for them.
 - Comparing in blocks of 8 made the search for the best match in a row 2.5 times faster on the M1 (6.0 to 2.5 ms per 4412 x 4974 products), with identical results.
-- Two stages are faster on the processor and run there on Apple chips: AdaLAM, in C++, and the photo compression of viewpoint correction, in OpenCV (3 to 6 ms against 18).
+- AdaLAM came last. In PyTorch operations it took 6.8 ms per pair on an A10. A first set of kernels took 15.7: a pair has only a few dozen seeds, so one thread per seed, each walking all 8192 matches, left the GPU
+  idle. With one thread per seed and match, and PyTorch's sort, it takes 3.5 ms. On 40 real pairs it keeps 58,215 of the 58,215 matches that the C++ version keeps, and one more. On the M1 it gains 3 ms at 8192 keypoints
+  over running AdaLAM in C++, and loses 1 ms at 2048.
+- One stage is faster on the processor and runs there on Apple chips: the photo compression of viewpoint correction, in OpenCV (3 to 6 ms against 18).
 - Dropped after timing on the M1: descriptor histograms in on-chip threadgroup memory (4 times slower) and sampling without a buffer (1.7 times slower).
 
 **8-bit descriptors** are stored and moved as 8-bit numbers. PyTorch has no 8-bit matrix product for GPUs, so the dot products use 32-bit floats. Every sum is a whole number below 2^24, which these hold

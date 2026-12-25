@@ -165,3 +165,93 @@ def nearest(a, b, norm2=0.0):
         parts.append((ab, d1, d2))
     ab, d1, d2 = (torch.cat(v) for v in zip(*parts))
     return ab.long(), ba.long(), d1, d2
+
+
+def _before(p):
+    """For each row of p (N x 2 floats), the row before it that is equal, or -1."""
+    i = p.contiguous().view(torch.int32).long()
+    v, o = torch.sort(i[:, 0] * 2**32 + i[:, 1], stable=True)
+    out = torch.empty_like(o)
+    out[o] = torch.cat([o.new_full((1,), -1), torch.where(v[1:] == v[:-1], o[:-1], -1)])
+    return out
+
+
+@lru_cache(64)
+def _numbers(dev, integers, *v):
+    return torch.tensor(v, dtype=torch.int32 if integers else torch.float32, device=dev)
+
+
+def consensus(k0, k1, nn, ratio, mutual, size0, size1, scales, oris, q):
+    """gpu._consensus with kernels. The work is spread over many short threads: over neighbours, not over the few dozen seeds."""
+    dev, L, n = k0.device, library(k0.device), len(k0)
+    i32 = lambda x: x.to(torch.int32).contiguous()
+    r0, r1 = (float(np.sqrt(w * h / q.area_ratio / np.pi)) for w, h in (size0, size1))
+    F = _numbers(dev, False, r0 * r0, q.expansion * r0, q.expansion * r1, float(q.scale_rate) if scales else 0.0, float(np.cos(q.angle)) if oris else -2.0, float(q.min_inliers), float(q.min_confidence), float(q.max_scale**2))
+    nothing = torch.zeros(n, device=dev), torch.zeros((0, 9), device=dev)
+    sure = nn >= 0
+    r, order = torch.sort(torch.where(sure, ratio, torch.inf), stable=True)  # best match first
+    to, has = nn[order].clamp(min=0), sure[order]
+    p, there = k0[order], k1[to]
+    pts = torch.cat([p, torch.where(has[:, None], there, 1e18)], 1).contiguous()  # points without a match are nobody's neighbour
+    change = [scales[1][to] / scales[0][order] if scales else torch.ones_like(r), oris[1][to] - oris[0][order] if oris else torch.zeros_like(r)]
+    rel, prev = torch.stack(change, 1).contiguous(), i32(torch.stack([_before(p), torch.where(has, _before(there), -1)], 1))
+    flag = torch.empty(n, dtype=torch.int32, device=dev)
+    L.seeds(pts, r, i32(mutual[order] & has & (r < q.seed_ratio)), flag, F, threads=n)
+    seed = torch.nonzero(flag).squeeze(1)
+    if not len(seed):
+        return nothing
+    seed = i32(seed[torch.sort(order[seed]).indices])  # in the order of the keypoints, as in the C++ version
+    j, i = np.tril_indices(int(np.sqrt(2 * q.iters)) + 2, -1)  # pairs of neighbours in order of confidence: (0,1) (0,2) (1,2) (0,3) ...
+    pairs, T = _numbers(dev, True, *np.stack([i, j], 1)[: q.iters].ravel().tolist()), min(q.iters, len(i))
+    best, found = torch.zeros(n, dtype=torch.int32, device=dev), []
+
+    def judge(maps, which, each, width):
+        """Support, confidence and residual area of the maps listed in `which` (map number = seed * each + trial)."""
+        key = torch.empty((len(which), width), dtype=torch.int32, device=dev)
+        L.small_residuals(near, who, count, maps, which, key, F, float(K), float(each), float(width), threads=len(which))
+        key = torch.sort(key, dim=1).values.contiguous()
+        evidence = distinct[torch.div(which, each, rounding_mode="floor").long()]
+        seen, last = i32(((key & 1) * (key != 2**31 - 1)).cumsum(1)), torch.zeros(len(which), dtype=torch.int32, device=dev)
+        L.support(key, seen, (evidence * q.min_confidence).contiguous(), last, F, float(width), threads=(width, len(which)))
+        at, won = (last.long() - 1).clamp(min=0)[:, None], (last > 0).float()
+        sup, area = (torch.gather(seen, 1, at)[:, 0] - 3).clamp(min=0).float() * won, (torch.gather(key, 1, at)[:, 0] >> 1).contiguous().view(torch.float32)
+        return torch.stack([sup, sup / (evidence * area), area], 1)
+
+    step = max(1, gpu.MAX_CELLS // n)
+    for s in seed.split(step):
+        s, S = s.contiguous(), len(s)
+        table = torch.empty((S, n), dtype=torch.int32, device=dev)
+        L.neighbours(pts, rel, prev, s, F, table, float(n), threads=(n, S))
+        count, distinct = i32((table > 0).sum(1)), (table == 1).sum(1).clamp(min=1).float()
+        cell = torch.nonzero(table.view(-1)).squeeze(1)
+        K = int(count.max())
+        if K < q.min_inliers:
+            continue
+        slot = torch.arange(len(cell), device=dev) + (torch.arange(S, device=dev) * K - (count.cumsum(0) - count))[torch.div(cell, n, rounding_mode="floor")]
+        near, who = torch.empty((S, K, 4), device=dev), torch.empty((S, K), dtype=torch.int32, device=dev)
+        L.gather(pts, rel, s, F, table, i32(cell), i32(slot), near, who, float(n), threads=len(cell))
+        maps, size, fits = torch.empty((S * T, 4), device=dev), torch.empty(S * T, dtype=torch.int32, device=dev), torch.zeros((S * T, 3), device=dev)
+        L.trials(near, count, pairs, maps, size, F, float(K), float(T), threads=(T, S))
+        which = torch.nonzero(size).squeeze(1)
+        if not len(which):
+            continue
+        width = int(size.max())
+        for w in which.split(max(1, gpu.MAX_CELLS // width)):
+            fits[w] = judge(maps, i32(w), T, width)
+        sup, conf, area = fits.view(S, T, 3).unbind(2)
+        conf = torch.where(sup == sup.amax(1, keepdim=True), conf, -1.0)
+        t = torch.where(conf == conf.amax(1, keepdim=True), torch.arange(T, device=dev), T).amin(1)  # the first of the best
+        row = torch.arange(S, device=dev)
+        A, area = maps[row * T + t].contiguous(), torch.where(sup[row, t] > 0, area[row, t], -1.0)
+        blocks = -(-K // 32)
+        part, ok = torch.empty((S, blocks, 7), device=dev), torch.empty(S, dtype=torch.int32, device=dev)
+        L.sums(near, count, A, area, part, float(K), float(blocks), threads=(blocks, S))
+        L.solve(part.sum(1).contiguous(), A, ok, F, threads=S)  # refitted to its inliers
+        final = (judge(A, i32(row), 1, K) * ok[:, None]).contiguous()
+        L.inliers(near, who, count, A, final, best, float(K), threads=(K, S))
+        found.append(torch.cat([pts[s.long()], A * (r1 / r0), torch.where(final[:, :1] > 0, final[:, 1:2], 0.0)], 1))
+    if not found:
+        return nothing
+    maps, conf = torch.cat(found), torch.zeros(n, device=dev)
+    conf[order] = best.view(torch.float32)
+    return conf, maps[maps[:, 8] > 0]

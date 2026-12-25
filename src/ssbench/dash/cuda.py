@@ -25,6 +25,8 @@ typedef unsigned int uint; struct atomic_uint { uint v; }; enum { memory_order_r
 #define atan2 atan2f
 static __device__ __forceinline__ float clamp(float x, float a, float b) { return fminf(fmaxf(x, a), b); }
 static __device__ __forceinline__ uint atomic_fetch_add_explicit(atomic_uint* p, uint n, int) { return atomicAdd(&p->v, n); }
+static __device__ __forceinline__ uint atomic_fetch_max_explicit(atomic_uint* p, uint n, int) { return atomicMax(&p->v, n); }
+template <class T, class U> static __device__ __forceinline__ T as_type(U x) { T y; memcpy(&y, &x, sizeof y); return y; }
 """
 
 
@@ -45,8 +47,8 @@ def translate(source):
     code = re.sub(r"^constant (int|float) (\w+ = )", r"static constexpr \1 \2", code, flags=re.M)  # file-level numbers
     code = re.sub(r"^constant (?=float \w+\[)", "static __constant__ const ", code, flags=re.M)  # file-level tables
     code = re.sub(r"\bkernel void\b", "static __device__ void", code)
-    code = re.sub(r"\binline (?=Patch|float)", "__device__ __forceinline__ ", code)
-    code = re.sub(r"\bconstant\b", "const", re.sub(r"\b(device|thread) (?=const |float|int|atomic)", "", code))
+    code = re.sub(r"\binline (?=\w+ \w+\()", "__device__ __forceinline__ ", code)
+    code = re.sub(r"\bconstant\b", "const", re.sub(r"\b(device|thread) (?=const |float|int|uint|atomic)", "", code))
     return code + "\n" + "\n".join(wrappers), found
 
 

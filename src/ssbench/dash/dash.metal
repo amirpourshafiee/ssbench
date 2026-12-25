@@ -149,3 +149,83 @@ kernel void best_in_columns(device const float* Q [[buffer(0)]], device const fl
   for (int i = 0; i < int(rows); i++) { const float d = max(sa[i] + s - 2 * Q[i * n + int(g)], 0.0f); if (d < a) { a = d; at = int(first) + i; } }
   ba[g] = at; best[g] = a;
 }
+
+// ---- AdaLAM (see adalam.py). Matches are sorted by rising distance ratio; "match" below is a position in that order.
+// pts: per match x, y in the first photo and x, y in the second. F: seed radius^2, neighbourhood radius in each photo, scale rate (0: not used), cosine of the
+// largest turn (-2: not used), least inliers, least confidence, largest stretch^2
+constant float TINY = 5.9604645e-8f;  // 2^-24, the smallest residual area
+
+// Seeds: matches that may be one, and that are the best such match within their circle
+kernel void seeds(device const float* pts [[buffer(0)]], device const float* ratio [[buffer(1)]], device const int* may [[buffer(2)]], device int* out [[buffer(3)]], constant float* F [[buffer(4)]], uint g [[thread_position_in_grid]]) {
+  int top = may[g]; const float x = pts[4 * g], y = pts[4 * g + 1];
+  for (int j = 0; top && j < int(g) && ratio[j] < ratio[g]; j++) { const float a = pts[4 * j] - x, b = pts[4 * j + 1] - y; if (may[j] && a * a + b * b < F[0]) top = 0; }
+  out[g] = top;
+}
+
+// Position of match i relative to seed s in both photos, in neighbourhood radii. False when it is no neighbour. rel: per match, change of scale and of angle
+inline bool relative(device const float* pts, device const float* rel, constant float* F, int s, int i, thread float* v) {
+  v[0] = (pts[4 * i] - pts[4 * s]) / F[1]; v[1] = (pts[4 * i + 1] - pts[4 * s + 1]) / F[1]; if (!(v[0] * v[0] + v[1] * v[1] < 1)) return false;
+  v[2] = (pts[4 * i + 2] - pts[4 * s + 2]) / F[2]; v[3] = (pts[4 * i + 3] - pts[4 * s + 3]) / F[2]; if (!(v[2] * v[2] + v[3] * v[3] < 1)) return false;
+  if (F[3] > 0) { const float r = rel[2 * s] / rel[2 * i]; if (!(r < F[3] && r > 1 / F[3])) return false; }
+  return !(F[4] > -2) || cos(rel[2 * i + 1] - rel[2 * s + 1]) > F[4];
+}
+// Which matches are neighbours of which seed: 0 no, 1 yes, 2 yes, but not counted as evidence, because an earlier neighbour has the same place in one of the photos.
+// prev: the match before this one at the same place, in the first and in the second photo (-1: none). One thread per match and seed: there are few seeds, so a thread for each would leave a GPU idle
+kernel void neighbours(device const float* pts [[buffer(0)]], device const float* rel [[buffer(1)]], device const int* prev [[buffer(2)]], device const int* seed [[buffer(3)]], constant float* F [[buffer(4)]], device int* out [[buffer(5)]], constant float& n [[buffer(6)]], uint2 g [[thread_position_in_grid]]) {
+  const int i = g.x, s = seed[g.y]; float v[4], w[4]; int r = relative(pts, rel, F, s, i, v) ? 1 : 0;
+  for (int side = 0; side < 2; side++) for (int q = prev[2 * i + side]; r == 1 && q >= 0; q = prev[2 * q + side]) if (relative(pts, rel, F, s, q, w)) r = 2;
+  out[int(g.y) * int(n) + i] = r;
+}
+// near: relative position of each neighbour; who: the match, or ~match if it isn't evidence. cell: row * n + match in the table above; slot: where to put it
+kernel void gather(device const float* pts [[buffer(0)]], device const float* rel [[buffer(1)]], device const int* seed [[buffer(2)]], constant float* F [[buffer(3)]], device const int* table [[buffer(4)]], device const int* cell [[buffer(5)]], device const int* slot [[buffer(6)]],
+                   device float* near [[buffer(7)]], device int* who [[buffer(8)]], constant float& n [[buffer(9)]], uint g [[thread_position_in_grid]]) {
+  const int c = cell[g], i = c % int(n), at = slot[g]; float v[4]; relative(pts, rel, F, seed[c / int(n)], i, v);
+  who[at] = table[c] == 1 ? i : ~i; for (int k = 0; k < 4; k++) near[4 * at + k] = v[k];
+}
+
+inline float residual(device const float* A, device const float* v) { const float a = A[0] * v[0] + A[1] * v[1] - v[2], b = A[2] * v[0] + A[3] * v[1] - v[3]; return a * a + b * b; }
+inline bool stretch_ok(thread const float* A, float most) {
+  const float a = A[0] * A[0] + A[1] * A[1], b = A[2] * A[2] + A[3] * A[3], c = A[0] * A[2] + A[1] * A[3], d = sqrt((a - b) * (a - b) + 4 * c * c); return (a + b - d) / 2 >= 1 / most && (a + b + d) / 2 <= most;
+}
+// Trial maps, each through a pair of a seed's neighbours, and how many small residuals each has (0: it cannot win). count: neighbours per seed
+kernel void trials(device const float* near [[buffer(0)]], device const int* count [[buffer(1)]], device const int* pairs [[buffer(2)]], device float* maps [[buffer(3)]], device int* size [[buffer(4)]], constant float* F [[buffer(5)]], constant float& room [[buffer(6)]], constant float& each [[buffer(7)]], uint2 g [[thread_position_in_grid]]) {
+  const int t = g.x, s = g.y, m = count[s], i = pairs[2 * t], j = pairs[2 * t + 1], at = s * int(each) + t; size[at] = 0; if (j >= m || m < int(F[5])) return;
+  device const float *v = near + 4 * s * int(room), *a = v + 4 * i, *b = v + 4 * j; const float det = a[0] * b[1] - b[0] * a[1]; if (!(fabs(det) > 1e-6f)) return;
+  float A[4]; A[0] = (a[2] * b[1] - b[2] * a[1]) / det; A[1] = (a[0] * b[2] - b[0] * a[2]) / det; A[2] = (a[3] * b[1] - b[3] * a[1]) / det; A[3] = (a[0] * b[3] - b[0] * a[3]) / det;
+  if (!stretch_ok(A, F[7])) return;
+  device float* o = maps + 4 * at; for (int c = 0; c < 4; c++) o[c] = A[c];
+  int n = 0; for (int k = 0; k < m; k++) n += residual(o, v + 4 * k) <= 1 / F[6]; size[at] = n < int(F[5]) + 3 ? 0 : n;
+}
+// Small residuals of map which[g] as whole numbers that sort like them; the last bit says whether the match counts as evidence. Each row is filled up with the largest number
+kernel void small_residuals(device const float* near [[buffer(0)]], device const int* who [[buffer(1)]], device const int* count [[buffer(2)]], device const float* maps [[buffer(3)]], device const int* which [[buffer(4)]], device int* out [[buffer(5)]], constant float* F [[buffer(6)]],
+                            constant float& room [[buffer(7)]], constant float& each [[buffer(8)]], constant float& width [[buffer(9)]], uint g [[thread_position_in_grid]]) {
+  const int w = which[g], s = w / int(each), at = s * int(room), m = count[s], W = int(width); device int* o = out + int(g) * W; int n = 0;
+  for (int i = 0; i < m && n < W; i++) { const float r = residual(maps + 4 * w, near + 4 * (at + i)); if (r <= 1 / F[6]) o[n++] = int(as_type<uint>(max(r, TINY)) << 1 | uint(who[at + i] >= 0)); }
+  for (; n < W; n++) o[n] = 0x7fffffff;
+}
+// Support of a map: the largest residual area whose inliers are too many to be chance. key: rows of sorted residuals; seen: evidence up to each; need: evidence that chance allows
+// per unit of area; last: position of that largest area + 1, or 0. The seed and the fitted pair don't count
+kernel void support(device const int* key [[buffer(0)]], device const int* seen [[buffer(1)]], device const float* need [[buffer(2)]], device atomic_uint* last [[buffer(3)]], constant float* F [[buffer(4)]], constant float& width [[buffer(5)]], uint2 g [[thread_position_in_grid]]) {
+  const int k = g.x, W = int(width), at = int(g.y) * W + k, least = int(F[5]); if (key[at] == 0x7fffffff) return;
+  const int e = max(0, seen[at] - 3); const float area = as_type<float>(uint(key[at]) >> 1), n = need[g.y]; if (!(e >= least && e >= n * area)) return;
+  if (k >= least && !(e - max(0, seen[at - least] - 3) >= n * max(area - as_type<float>(uint(key[at - least]) >> 1), TINY))) return;
+  atomic_fetch_max_explicit(last + g.y, uint(k + 1), memory_order_relaxed);
+}
+// Least squares over the inliers of each seed's best map, a block of BLOCK neighbours per thread; the sums of a seed's blocks are added up afterwards
+constant int BLOCK = 32;
+kernel void sums(device const float* near [[buffer(0)]], device const int* count [[buffer(1)]], device const float* maps [[buffer(2)]], device const float* area [[buffer(3)]], device float* out [[buffer(4)]], constant float& room [[buffer(5)]], constant float& blocks [[buffer(6)]], uint2 g [[thread_position_in_grid]]) {
+  const int s = g.y, m = count[s]; float t[7]; for (int c = 0; c < 7; c++) t[c] = 0;
+  for (int i = int(g.x) * BLOCK; i < m && i < (int(g.x) + 1) * BLOCK; i++) { device const float* p = near + 4 * (s * int(room) + i); if (!(residual(maps + 4 * s, p) <= area[s])) continue;
+    t[0] += p[0] * p[0]; t[1] += p[0] * p[1]; t[2] += p[1] * p[1]; t[3] += p[2] * p[0]; t[4] += p[2] * p[1]; t[5] += p[3] * p[0]; t[6] += p[3] * p[1]; }
+  device float* o = out + 7 * (s * int(blocks) + int(g.x)); for (int c = 0; c < 7; c++) o[c] = t[c];
+}
+kernel void solve(device const float* sum [[buffer(0)]], device float* maps [[buffer(1)]], device int* ok [[buffer(2)]], constant float* F [[buffer(3)]], uint g [[thread_position_in_grid]]) {
+  device const float* q = sum + 7 * g; const float xx = q[0], xy = q[1], yy = q[2], det = xx * yy - xy * xy; ok[g] = 0; if (!(det > 1e-6f * xx * yy + 1e-12f)) return;
+  float A[4]; A[0] = (q[3] * yy - q[4] * xy) / det; A[1] = (q[4] * xx - q[3] * xy) / det; A[2] = (q[5] * yy - q[6] * xy) / det; A[3] = (q[6] * xx - q[5] * xy) / det; if (!stretch_ok(A, F[7])) return;
+  for (int c = 0; c < 4; c++) maps[4 * g + c] = A[c]; ok[g] = 1;
+}
+// best: per match, the highest confidence (as bits) of the maps that it agrees with
+kernel void inliers(device const float* near [[buffer(0)]], device const int* who [[buffer(1)]], device const int* count [[buffer(2)]], device const float* maps [[buffer(3)]], device const float* fits [[buffer(4)]], device atomic_uint* best [[buffer(5)]], constant float& room [[buffer(6)]], uint2 g [[thread_position_in_grid]]) {
+  const int i = g.x, s = g.y, at = s * int(room) + i; device const float* f = fits + 3 * s; if (i >= count[s] || !(f[0] > 0) || !(residual(maps + 4 * s, near + 4 * at) <= f[2])) return;
+  atomic_fetch_max_explicit(best + (who[at] >= 0 ? who[at] : ~who[at]), as_type<uint>(f[1]), memory_order_relaxed);
+}

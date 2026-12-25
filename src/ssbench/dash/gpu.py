@@ -3,7 +3,7 @@
 The same algorithm as native/dash.cpp, stage by stage: pyramid, detector, orientations, descriptors, keypoint scorer, rotation vote,
 matching of 8-bit descriptors and the AdaLAM filter. Everything stays on the device from the photo to the matches.
 
-The heaviest stages run as hand-written kernels instead (kernels.py, dash.metal), and on Metal AdaLAM runs in C++ where that is built.
+The heaviest stages run as hand-written kernels instead (kernels.py, dash.metal).
 
 How it differs in form from the C++:
 - All pyramid levels live in one flat buffer, so keypoints of every octave are refined and sampled in one step, not level by level.
@@ -13,7 +13,6 @@ How it differs in form from the C++:
 
 Keypoints and descriptors agree with the C++ closely, not bit for bit: that code uses fast approximations of arctangent and 1/sqrt.
 """
-import os
 import time
 from types import SimpleNamespace
 
@@ -21,10 +20,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from .. import adalam
 from ..adalam import FLOOR
 from ..adalam import Params as AdalamParams
-from ..native import core
 from .pure import BRIGHT, DARK, NO, SADDLE, P, Params, vote_rotation
 
 B = 4  # border, in octave pixels, without keypoints
@@ -591,10 +588,10 @@ def _residual(A, x, u):
 
 def _consensus(k0, k1, nn, ratio, mutual, size0, size1, scales=None, oris=None, q=AdalamParams()):
     """adalam.consensus on the device: (confidence of each match, local maps in the order of their seeds)."""
-    if k0.device.type == "mps" and core is not None:
-        # Its many small steps suit a processor better, and on Apple chips both share one memory (M1: 40 ms on the GPU, 20 in C++)
-        c, m = adalam.consensus(*_host(k0, k1, nn.to(torch.int32), ratio, mutual), size0, size1, *(None if v is None else _host(*v) for v in (scales, oris)), q, n_threads=os.cpu_count())
-        return torch.from_numpy(c).to(k0.device), torch.from_numpy(m)
+    from . import kernels
+
+    if len(k0) and kernels.wanted(k0.device):
+        return kernels.consensus(k0, k1, nn, ratio, mutual, size0, size1, scales, oris, q)
     dev, f = k0.device, wide(k0.device)
     out, none = torch.zeros(len(k0), device=dev), torch.zeros((0, 9), device=dev)
     r0, r1 = (float(np.sqrt(w * h / q.area_ratio / np.pi)) for w, h in (size0, size1))
