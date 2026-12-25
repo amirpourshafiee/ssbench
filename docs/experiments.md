@@ -879,6 +879,29 @@ By the rules:
 - It is about 11 times faster than ALIKED + LightGlue on this CPU, and 3.7 times faster than XFeat + LighterGlue. A GPU would change these ratios.
 - Weakest scene against ALIKED + LightGlue: Piazza San Marco (58.1 against 78.3). DASH leads on Mount Rushmore, Lincoln Memorial and Milan Cathedral. Not examined further, and nothing was changed after seeing this.
 
+### Second look: viewpoint correction on the same photos
+
+Viewpoint correction (round fourteen) was scored here once, after the results above were known. Its settings came from MegaDepth scenes and were not touched; the question and the pass rule were committed first (`docs/imc_protocol.md`, commit 9e71f07).
+This is a second use of the test set, so weaker evidence than the first. Three match orders; intervals over pairs, then over whole scenes.
+
+| AUC@5 | PhotoTourism | PragueParks |
+|---|---|---|
+| DASH + AdaLAM (same run) | 62.6 | 63.5 |
+| twice the keypoints | 64.9 | 65.9 |
+| **viewpoint correction** | **66.0** | **66.5** |
+| ALIKED + LightGlue (first look) | 67.2 | 69.3 |
+| correction minus plain DASH | +3.4 [+2.7, +4.2], [+0.7, +6.8] | +3.0 [+1.9, +4.3], [+1.3, +4.8] |
+| correction minus twice the keypoints | +1.1 [+0.4, +1.9], [-0.8, +3.0] | +0.7 [-0.5, +1.9], [-1.9, +2.2] |
+| correction minus ALIKED + LightGlue | -1.2 [-2.1, -0.2], [-3.9, +1.3] | -2.8 [-4.6, -1.0], [-4.3, -0.6] |
+
+- **It passes the rule: a gain on both sets**, unlike MegaDepth-1500 (+0.5) in round fourteen. DASH is still behind ALIKED + LightGlue.
+- Much of it is one scene: Piazza San Marco goes from 58.2 to 73.5 (ALIKED + LightGlue 78.3). Without that scene the gain is +1.9 [+1.3, +2.6] (that split was chosen after seeing the table).
+- Simply doubling the keypoints gives about two thirds of the gain. The lead of the correction over that is not sure across scenes, and is +0.4 [-0.3, +1.2] without San Marco.
+- It takes about 2.5 times as long: median 0.69 against 0.27 s per pair, slowest 1.68 s (2 cores, 10 PhotoTourism pairs, whole matcher call; the table above timed the parts separately, so compare the ratio only).
+- Both together (twice the keypoints and the correction) were best on the tuning pairs of round fourteen and were not scored here: choosing by test score is what the rules forbid.
+
+Reports: `results/imc_pt_views_report.md`, `results/imc_pp_views_report.md`.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.

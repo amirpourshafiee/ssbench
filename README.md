@@ -31,7 +31,7 @@ The failures are large zoom-ins, where the zoomed image has little detail left.
 
 **5. DASH: a fast CPU feature that beats plain ALIKED, but not ALIKED + LightGlue.**
 **On unseen photos** (Image Matching Challenge 2021, rules fixed beforehand, round fifteen) DASH scores 62.5 AUC@5 on nine landmarks: 4.7 behind ALIKED + LightGlue at about a tenth of the CPU time,
-2.7 ahead of plain ALIKED, 2.9 ahead of XFeat with LighterGlue. The numbers below come from sets that partly informed its design and are more favourable. DASH is a C++ feature added in rounds seven to ten.
+2.7 ahead of plain ALIKED, 2.9 ahead of XFeat with LighterGlue. With viewpoint correction (`views=True`, about 2.5 times slower, scored in a second look) it reaches 66.0, 1.2 behind. The numbers below come from sets that partly informed its design and are more favourable. DASH is a C++ feature added in rounds seven to ten.
 For upright photos with 8192 keypoints it scores 57.8 AUC@5 on MegaDepth-1500, against 54.7 for ALIKED at its best setting (+3.1 [+2.2, +4.2]). On ScanNet-1500,
 used for no choice, it scores 13.9 against 12.0 (+1.9 [+1.1, +2.8]). These are means over 5 match orders, which matter: one order moves a score by up to
 about 1 point. At an equal 2048 keypoints on MegaDepth the two are level. A pair takes 0.2 s on 2 cores, against 5 s.

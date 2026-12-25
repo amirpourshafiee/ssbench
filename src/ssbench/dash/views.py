@@ -9,8 +9,8 @@ When the first pass finds fewer than FEW matches there is little to learn a stre
 photo axes are tried on either photo (view synthesis, as in ASIFT, Morel and Yu 2009, and MODS, Mishkin et al. 2015), and the best of
 them then supplies the stretches. The settings were fixed on eight MegaDepth scenes outside every benchmark.
 
-On the benchmarks it gains 1.3 AUC@5 points indoors (ScanNet-1500) and next to nothing outdoors (MegaDepth-1500), for about twice the time,
-so it is off by default. See docs/experiments.md, round fourteen.
+It gains 1.3 AUC@5 points indoors (ScanNet-1500), next to nothing on MegaDepth-1500 and about 3 on the photos of the Image Matching Challenge 2021,
+for 2 to 2.5 times the time, so it is off by default. See docs/experiments.md, rounds fourteen and fifteen.
 """
 import cv2
 import numpy as np
