@@ -42,3 +42,11 @@ Whatever comes out goes into `experiments.md`.
   - That leaves few pairs in the tuning scenes, so the next three by archive size become tuning scenes too: **lecture_room, meadow, terrace**. The test has the other **17 scenes**.
   - The tuning runs use one match order instead of three, to save time (the four rows run by `bench_views` keep three). Test scores still average three.
   The questions, methods, choices and pass rules stay. The tuning results on the first pairs are discarded.
+
+## Third use of these test pairs: the head-to-head on a GPU
+
+- 2026-12-25, written before it ran. The question is **time per pair on the same GPU** for DASH, ALIKED + LightGlue and XFeat, on 21 of the test pairs. No result of it changes DASH.
+- With a GPU, one open point can be settled on all 1462 pairs instead of every fourth: is DASH (viewpoint correction, 16384 keypoints) still ahead of ALIKED + LightGlue when that gets 4096 or 8192 keypoints? No setting is chosen from
+  the outcome: 1 px for all, as chosen on the tuning scenes, and the intervals are read as before (level within -3 to +3, better or worse if 0 is excluded).
+- ALIKED 2048 + LightGlue is scored again as a check: it has to come out near the 86.2 of the first run.
+- Methods with new options since then ("everything on": growing and saddle points) are scored once, for information.
