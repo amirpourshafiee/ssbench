@@ -1,0 +1,67 @@
+{
+ "ALIKED + LightGlue": [
+  "aliked_1600_2048|lightglue",
+  "1",
+  79.36
+ ],
+ "XFeat + LighterGlue": [
+  "xfeat_1600_4096|lighterglue",
+  "1",
+  65.43
+ ],
+ "ALIKED, ratio test": [
+  "aliked_1600_2048|ratio0.9",
+  "0.5",
+  69.67
+ ],
+ "RootSIFT": [
+  "rootsift_1600_8192|ratio0.8",
+  "1",
+  64.52
+ ],
+ "DSP-SIFT": [
+  "dspsift_1600_8192|ratio0.8",
+  "0.5",
+  70.35
+ ],
+ "ORB": [
+  "orb_1600_8192|ratio0.9",
+  "1.5",
+  33.87
+ ],
+ "step 1: RootSIFT upright 8192, ratio test": [
+  "rootsift_upright_1600_8192|ratio0.8",
+  "1",
+  57.35
+ ],
+ "step 2: + AdaLAM": [
+  "rootsift_upright_1600_8192|adalam",
+  "1",
+  57.11
+ ],
+ "step 3: + DASH detector": [
+  "dash_rootsift_upright_1600_8192|adalam",
+  "0.5",
+  66.6
+ ],
+ "step 4: + DASH descriptor = DASH": [
+  "dash_upright_1600_8192|adalam",
+  "0.5",
+  72.45
+ ],
+ "DASH, ratio test instead of AdaLAM": [
+  "dash_upright_1600_8192|ratio0.9",
+  "1",
+  71.72
+ ],
+ "DASH, an orientation per keypoint": [
+  "dash_1600_8192|adalam",
+  "1",
+  73.39
+ ],
+ "DASH, 2048 keypoints": [
+  "dash_upright_1600_2048|adalam",
+  "1.5",
+  52.82
+ ]
+}

@@ -904,6 +904,65 @@ This is a second use of the test set, so weaker evidence than the first. Three m
 
 Reports: `results/imc_pt_views_report.md`, `results/imc_pp_views_report.md`.
 
+## Round sixteen: a second test on unseen photos (ETH3D), two missing baselines, and what each part contributes
+
+Rules: `docs/eth3d_protocol.md`, committed (d95c546) before any method ran on these photos. One amendment (106852a), made after seeing tuning scores and before any test score: the first pairs were too easy, so pairs now share
+5 to 30% of their 3D points, and three more scenes went from test to tuning. Settings were chosen on 8 tuning scenes and committed before scoring. Test: 17 indoor and outdoor scenes, 1462 pairs, each scored once per method.
+"Both" is viewpoint correction plus twice the keypoints. Intervals: over pairs, then over whole scenes.
+
+| method | AUC@5 / 10 / 20 | "both" minus it, AUC@5 | time per pair |
+|---|---|---|---|
+| **DASH, both** | **89.4 / 92.9 / 94.9** | | 0.49 s |
+| DASH, viewpoint correction | 88.3 / 92.1 / 94.4 | +1.1 [+0.6, +1.6], [+0.5, +1.8] | 0.49 s |
+| DASH, twice the keypoints | 87.3 / 91.5 / 94.1 | +2.1 [+1.5, +2.7], [+1.5, +2.7] | 0.25 s |
+| ALIKED 2048 + LightGlue | 86.2 / 90.6 / 93.4 | +3.2 [+2.0, +4.3], [+1.0, +6.0] | 8.4 s |
+| DASH + AdaLAM | 84.9 / 89.5 / 92.5 | +4.5 [+3.7, +5.4], [+3.6, +5.7] | 0.21 s |
+| DSP-SIFT, ratio test | 79.8 / 85.2 / 89.0 | +9.5 [+8.1, +10.9], [+5.9, +13.2] | |
+| RootSIFT, ratio test | 77.5 / 83.0 / 87.0 | +11.9 [+10.4, +13.4], [+8.2, +15.6] | |
+| ALIKED 2048, ratio test | 75.9 / 81.4 / 85.2 | +13.5 [+12.0, +15.0], [+9.4, +19.3] | |
+| XFeat 4096 + LighterGlue | 73.0 / 79.9 / 84.9 | +16.4 [+14.9, +17.9], [+13.5, +19.8] | |
+| ORB, ratio test | 37.7 / 46.2 / 54.1 | +51.7 [+49.8, +53.7], [+45.5, +59.0] | |
+
+Times: median of 11 pairs, 2 CPU cores, two photos plus matching, without pose estimation. The slowest pair took "both" 1.1 s. On a GPU this ratio would differ, probably in favour of ALIKED + LightGlue; it was not measured.
+
+By the rules: "both" beats viewpoint correction alone, and beats ALIKED + LightGlue as set up in this project (2048 keypoints).
+
+**That second result is weaker than it looks.** These checks were added after seeing it, to try to break it:
+
+| check | both | ALIKED 2048 + LightGlue | difference |
+|---|---|---|---|
+| all pairs | 89.4 | 86.2 | +3.2 [+2.0, +4.3], [+1.0, +6.0] |
+| without Courtyard, the scene that helps most | 89.3 | 87.2 | +2.0 [+1.0, +3.1], [+0.7, +3.4] |
+| only the 6 scenes in which no pair was dropped for a turned camera (530 pairs) | 91.6 | 90.1 | +1.5 [+0.1, +3.1], [+0.3, +3.1] |
+| **ALIKED with 4096 keypoints**, every fourth pair (366) | 89.0 | **86.9** | +2.1 [-0.2, +4.4], [-1.2, +5.2] |
+| the same, in those 6 scenes (133 pairs) | 89.5 | **89.8** | -0.3 |
+
+- **Keypoints matter.** DASH may use 16384. Given 4096, ALIKED + LightGlue is not separable from it on these pairs, and takes 17.8 s per pair. More than 4096 was not tried.
+- **Some photos were taken with the camera on its side.** The rules drop pairs turned against each other, but keep pairs in which both photos lie on their side, as in Observatory. ALIKED and LightGlue were trained on upright photos, so this may cost them some points.
+- So the fair summary is: **on these photos DASH with both additions is at least level with ALIKED + LightGlue, at about a seventeenth of its CPU time.** It is not shown to be more accurate in general. On landmarks (round fifteen), viewpoint correction alone was still 1.2 behind; "both" was not scored there.
+- ETH3D's 3D points, which decide which pairs are drawn, were found with SIFT. That may favour SIFT-like detectors, DASH included.
+- 0.5 px was the lowest threshold tried and was chosen for several rows, so those might gain a little from a lower one.
+
+**What each part contributes** (8192 keypoints unless stated; differences over pairs, then over scenes):
+
+| | AUC@5 | change |
+|---|---|---|
+| 1. RootSIFT upright, ratio test | 71.0 | |
+| 2. AdaLAM in place of the ratio test | 71.0 | 0.0 [-1.1, +1.1], [-2.0, +2.0] |
+| 3. DASH's detector in place of SIFT's | 80.0 | **+9.0** [+7.7, +10.4], [+6.3, +12.5] |
+| 4. DASH's descriptor in place of RootSIFT = DASH | 85.3 | **+5.3** [+4.3, +6.4], [+4.0, +6.6] |
+| DASH, a ratio test in place of AdaLAM | 85.4 | +0.1 [-0.8, +1.0], [-1.0, +1.2] |
+| DASH, an orientation per keypoint in place of upright | 85.5 | +0.2 [-0.9, +1.2], [-1.4, +1.7] |
+| DASH, 2048 keypoints | 65.9 | **-19.4** [-21.1, -17.7], [-24.9, -15.0] |
+| DASH, 16384 keypoints | 87.3 | +2.4 [+1.6, +3.1], [+1.2, +3.7] |
+| DASH, viewpoint correction | 88.3 | +3.4 [+2.6, +4.2], [+2.7, +4.2] |
+
+- The detector and the descriptor carry the gain over SIFT, and the large keypoint budget carries even more. With 2048 keypoints DASH falls behind RootSIFT with 8192, and behind ALIKED with 2048.
+- **AdaLAM adds nothing here** once the ratio test may choose its ratio. On MegaDepth-1500 it added 2.8 (round ten). Neither does assuming upright photos.
+- Step 1 is below plain RootSIFT (77.5): dropping SIFT's orientations hurts SIFT, although not DASH.
+
+Reports: `results/eth3d_report.md`, `results/eth3d_choices.json`, `results/eth3d_test_aliked4096.json`.
+
 ## Speed: matching 8-bit descriptors as 8-bit numbers
 
 DASH stores 8-bit descriptors but matched them as 32-bit floats. `native/match_i8.cpp` uses the processor's 8-bit dot products instead: AVX-512 VNNI, AVX-VNNI, or ARM SDOT
@@ -1108,6 +1167,11 @@ PYTHONPATH=src python -m ssbench.imc --src <validation-phototourism> --out <val>
 PYTHONPATH=src python -m ssbench.imc --src <test-gt-phototourism> --out <test>
 bash scripts/run_imc.sh <val> <cache> val.json all && PYTHONPATH=src python scripts/report_imc.py choose val.json choices.json
 bash scripts/run_imc.sh <test> <cache> test.json choices.json && PYTHONPATH=src python scripts/report_imc.py test <test> test.json choices.json
+# round sixteen: <scene>_dslr_undistorted.7z from https://www.eth3d.net/data/, one folder per scene, photos reduced to 1600 px. The scene lists are in docs/eth3d_protocol.md
+PYTHONPATH=src python -m ssbench.eth3d --src <scenes> --out <tune> --scenes door lounge pipes ... && PYTHONPATH=src python -m ssbench.eth3d --src <scenes> --out <test> --scenes ...
+PYTHONPATH=src python scripts/run_eth3d.py tune <tune> <cache> tune.json choices.json      # and ssbench.bench_views --root <tune> at 1024 and 1600 px, then report_eth3d.py views_choices
+PYTHONPATH=src python scripts/run_eth3d.py test <test> <cache> test.json choices.json && PYTHONPATH=src python scripts/run_eth3d_views.py <test> views_choices.json test_views
+PYTHONPATH=src python scripts/report_eth3d.py report <test> test.json choices.json views_choices.json test_views_*.json > results/eth3d_report.md
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```
