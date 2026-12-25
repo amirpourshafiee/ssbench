@@ -1,3 +1,7 @@
+import importlib.util
+import subprocess
+import sys
+
 import cv2
 import numpy as np
 import pytest
@@ -6,6 +10,8 @@ from ssbench import eth3d
 from ssbench.data import load_pairs
 from ssbench.features import get_extractor
 from ssbench.matching import match_ratio_mnn
+
+HAS_COLMAP = importlib.util.find_spec("pycolmap") is not None  # not imported here: see colmap_sift.py
 
 
 def quaternion(axis, deg):
@@ -73,8 +79,8 @@ def textured(seed=0):
 
 @pytest.mark.parametrize("name", ["orb", "dspsift", "rootsift_upright", "dash_rootsift_upright"])
 def test_new_baselines_follow_a_known_shift(name):
-    if name == "dspsift":
-        pytest.importorskip("pycolmap")
+    if name == "dspsift" and not HAS_COLMAP:
+        pytest.skip("pycolmap is not installed")
     e, im = get_extractor(name, 800), textured()
     assert e.name == name
     f, g = e.extract(im), e.extract(im[13:, 24:])
@@ -101,14 +107,13 @@ def test_orb_distance_is_the_hamming_distance():
 
 @pytest.mark.parametrize("name", ["orb", "dspsift", "rootsift_upright"])
 def test_blank_photo(name):
-    if name == "dspsift":
-        pytest.importorskip("pycolmap")
+    if name == "dspsift" and not HAS_COLMAP:
+        pytest.skip("pycolmap is not installed")
     f = get_extractor(name, 100).extract(np.full((200, 300, 3), 128, np.uint8))
     assert len(f.keypoints) == 0 and f.descriptors.ndim == 2 and f.keypoints.shape == (0, 2)
 
 
 def test_choices_take_the_best_and_refuse_gaps():
-    import importlib.util
     from pathlib import Path
 
     spec = importlib.util.spec_from_file_location("run_eth3d", Path(__file__).parents[1] / "scripts/run_eth3d.py")
@@ -121,3 +126,8 @@ def test_choices_take_the_best_and_refuse_gaps():
     del res["orb_1600_8192|ratio0.95|poselib10k 2.5"]["3"]
     with pytest.raises(ValueError):
         R.choose(res, 4, lambda e: 0.0)
+
+
+def test_the_colmap_process_stays_free_of_torch():
+    code = "import sys, ssbench.colmap_sift; assert 'torch' not in sys.modules"
+    subprocess.run([sys.executable, "-c", code], check=True)
