@@ -58,21 +58,33 @@ def nearest_py(a, b, kind_a=None, kind_b=None, norm2=0.0):
     return nn, ratio, mutual
 
 
-def confidence(k0, k1, nn, ratio, mutual, size0, size1, scales=None, oris=None, params=Params(), n_threads=None):
-    """Confidence of each match nn[i], 0 where it is rejected. size: (width, height). scales, oris: (first photo, second photo) or None."""
+def confidence(*a, **kw):
+    """The first result of `consensus`."""
+    return consensus(*a, **kw)[0]
+
+
+def consensus(k0, k1, nn, ratio, mutual, size0, size1, scales=None, oris=None, params=Params(), n_threads=None):
+    """(confidence of each match nn[i], 0 where it is rejected; local maps). size: (width, height). scales, oris: (first photo, second photo) or None.
+
+    A row of the maps (px, py, qx, qy, a, b, c, d, confidence) is one accepted neighbourhood: near p, x goes to q + [[a, b], [c, d]] (x - p), in pixels.
+    """
     s, o = scales or (None, None), oris or (None, None)
     if len(k0) == 0 or len(k1) == 0:
-        return np.zeros(len(k0), np.float32)
+        return np.zeros(len(k0), np.float32), np.zeros((0, 9), np.float32)
     if core is None:
-        return confidence_py(k0, k1, nn, ratio, mutual, size0, size1, scales, oris, params)
+        return consensus_py(k0, k1, nn, ratio, mutual, size0, size1, scales, oris, params)
     q = core.AdalamParams()
     for k, v in asdict(params).items():
         setattr(q, k, v)
-    return core.adalam(k0, k1, nn, ratio, mutual, s[0], s[1], o[0], o[1], float(size0[0] * size0[1]), float(size1[0] * size1[1]), q, n_threads or threads())[1]
+    return core.adalam(k0, k1, nn, ratio, mutual, s[0], s[1], o[0], o[1], float(size0[0] * size0[1]), float(size1[0] * size1[1]), q, n_threads or threads())[1:]
 
 
-def confidence_py(k0, k1, nn, ratio, mutual, size0, size1, scales=None, oris=None, params=Params()):
-    q, out = params, np.zeros(len(k0), np.float32)
+def confidence_py(*a, **kw):
+    return consensus_py(*a, **kw)[0]
+
+
+def consensus_py(k0, k1, nn, ratio, mutual, size0, size1, scales=None, oris=None, params=Params()):
+    q, out, maps = params, np.zeros(len(k0), np.float32), []
     k0, k1, nn, ratio = np.asarray(k0, np.float32), np.asarray(k1, np.float32), np.asarray(nn), np.asarray(ratio, np.float32)
     r0, r1 = (np.float32(np.sqrt(w * h / q.area_ratio / np.pi)) for w, h in (size0, size1))
     order = np.nonzero(nn >= 0)[0]
@@ -118,7 +130,8 @@ def confidence_py(k0, k1, nn, ratio, mutual, size0, size1, scales=None, oris=Non
         if f[0]:
             keep = ids[_residual(f[3], x, u) <= f[2]]
             out[keep] = np.maximum(out[keep], f[1])
-    return out
+            maps.append([*k0[s], *k1[nn[s]], *(f[3] * r1 / r0).ravel(), f[1]])
+    return out, np.array(maps, np.float32).reshape(-1, 9)
 
 
 def _residual(A, x, u):

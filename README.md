@@ -30,7 +30,7 @@ The failures are large zoom-ins, where the zoomed image has little detail left.
 ![Large zoom](results/figures/final_scale.png)
 
 **5. DASH: a fast CPU feature that beats plain ALIKED, but not ALIKED + LightGlue.**
-**On unseen photos** (Image Matching Challenge 2021, rules fixed beforehand, round fourteen) DASH scores 62.5 AUC@5 on nine landmarks: 4.7 behind ALIKED + LightGlue at about a tenth of the CPU time,
+**On unseen photos** (Image Matching Challenge 2021, rules fixed beforehand, round fifteen) DASH scores 62.5 AUC@5 on nine landmarks: 4.7 behind ALIKED + LightGlue at about a tenth of the CPU time,
 2.7 ahead of plain ALIKED, 2.9 ahead of XFeat with LighterGlue. The numbers below come from sets that partly informed its design and are more favourable. DASH is a C++ feature added in rounds seven to ten.
 For upright photos with 8192 keypoints it scores 57.8 AUC@5 on MegaDepth-1500, against 54.7 for ALIKED at its best setting (+3.1 [+2.2, +4.2]). On ScanNet-1500,
 used for no choice, it scores 13.9 against 12.0 (+1.9 [+1.1, +2.8]). These are means over 5 match orders, which matter: one order moves a score by up to
@@ -115,7 +115,7 @@ k0, k1, info = DashPairMatcher().match(cv2.imread("photo0.jpg", 0), cv2.imread("
 | `native/`, `scripts/build_native.sh` | optional C++ core for DASH and the slow numeric loops (needs a C++17 compiler and pybind11). Without it, everything runs in Python |
 | `checkpoints/` | fine-tuned weights (v1 to v3) and fitted steerers |
 | `results/` | raw per-pair results (JSON), reports and figures |
-| `docs/experiments.md` | **the full experiment log**: all fourteen rounds, every table, and the commands that reproduce them |
+| `docs/experiments.md` | **the full experiment log**: all fifteen rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
 Tests: `PYTHONPATH=src:tests python -m pytest -q`. Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`

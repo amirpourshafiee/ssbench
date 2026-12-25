@@ -29,3 +29,6 @@ The test sets are scored once. Whatever comes out goes into `experiments.md`.
 
 - 2026-12-24, 09:05. The PhotoTourism test archive on the server (dated October 2022, md5 9a783bc3b8783df7c2b8c2f99a14cc0a) differs from the md5 published in 2021. It unpacks without errors and holds nine scenes.
   Six photos are missing (London Bridge 1, Florence Cathedral 2, Piazza San Marco 3). Pairs that need them are removed before drawing.
+- 2026-12-24, 18:05, **after** the test sets were scored. Second look: viewpoint correction (`DashPairMatcher(views=True)`, round fourteen) was built in parallel, with settings fixed on MegaDepth scenes and without
+  sight of these photos. It is scored here once with those settings, at the image size and threshold already chosen for plain DASH (1600 px and 2.5 px; PragueParks 1024 px and 4 px), next to plain DASH and to DASH with twice the
+  keypoints. Main question: viewpoint correction minus plain DASH on PhotoTourism, AUC@5. It counts as a gain if the 95% interval over pairs lies above 0. Because the other results were known, it is weaker evidence than the first look.

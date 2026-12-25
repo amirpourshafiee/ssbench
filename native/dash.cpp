@@ -420,16 +420,16 @@ PairResult match_pair(Extractor& E0, Extractor& E1, const uint8_t* a, int wa, in
   }
   std::vector<float> d[2];
   for (int s = 0; s < 2; s++) { for (auto& k : K[s]) k.angle = s ? o.angle : 0.f; std::vector<int8_t> t;
-    if (sc) o.k[s] = E[s]->select_scored(K[s], W[s], H[s], t); else { o.k[s] = K[s]; t.resize(K[s].size() * D); E[s]->describe_i8(K[s], t.data()); } d[s].assign(t.begin(), t.end()); }
+    if (sc) o.k[s] = E[s]->select_scored(K[s], W[s], H[s], t); else { o.k[s] = K[s]; t.resize(K[s].size() * D); E[s]->describe_i8(K[s], t.data()); } d[s].assign(t.begin(), t.end()); o.d[s].swap(t); }
   auto k0 = kinds(o.k[0]), k1 = kinds(o.k[1]);
   if (consistent) {  // AdaLAM on all nearest neighbours; with too few survivors, the ratio test below decides
     std::vector<int> nn; std::vector<float> q, p[2], s[2]; std::vector<uint8_t> mu; const int n = (int)k0.size();
     core::nearest_by_kind(d[0].data(), k0.data(), n, d[1].data(), k1.data(), (int)k1.size(), D, n2, th, nn, q, mu);
     for (int t = 0; t < 2; t++) for (auto& k : o.k[t]) { p[t].push_back(k.x); p[t].push_back(k.y); s[t].push_back(k.sigma); }
-    std::vector<float> c(n); core::adalam(p[0].data(), p[1].data(), n, nn.data(), q.data(), mu.data(), s[0].data(), s[1].data(), nullptr, nullptr, (float)wa * ha, (float)wb * hb, core::AdalamParams(), th, c.data());
+    std::vector<float> c(n); core::adalam(p[0].data(), p[1].data(), n, nn.data(), q.data(), mu.data(), s[0].data(), s[1].data(), nullptr, nullptr, (float)wa * ha, (float)wb * hb, core::AdalamParams(), th, c.data(), &o.maps);
     for (int i = 0; i < n; i++) if (c[i] > 0 && mu[i]) { o.ia.push_back(i); o.ib.push_back(nn[i]); o.ratio.push_back(q[i]); }
     if (o.ia.size() >= 8) return o;
-    o.ia.clear(); o.ib.clear(); o.ratio.clear();
+    o.ia.clear(); o.ib.clear(); o.ratio.clear(); o.maps.clear();
   }
   core::match_ratio(d[0].data(), k0.data(), (int)k0.size(), d[1].data(), k1.data(), (int)k1.size(), D, n2, ratio, true, th, o.ia, o.ib, o.ratio);
   return o;
