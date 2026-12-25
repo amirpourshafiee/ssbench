@@ -352,6 +352,10 @@ def get_extractor(name: str, max_kpts: int = 2048):
     if name.startswith("alikedft_"):  # our fine-tuned weights: $SSBENCH_CKPT_DIR/<tag>.pt, default ./checkpoints
         tag = name[len("alikedft_"):]
         return AlikedExtractor(max_kpts, checkpoint=Path(os.environ.get("SSBENCH_CKPT_DIR", "checkpoints")) / f"{tag}.pt", name=name)
+    if name in ("xfeat", "xfeat_star"):  # the authors' code: see xfeat.py
+        from .xfeat import XFeatExtractor
+
+        return XFeatExtractor(max_kpts, dense=name == "xfeat_star")
     if name == "keynet":
         return KeyNetAffNetHardNetExtractor(max_kpts)
     if name == "dedode":

@@ -13,6 +13,7 @@ redistribute anything.
 | [DISK](https://github.com/cvlab-epfl/disk) | detector and descriptor, loaded through kornia | Apache-2.0 (per the LightGlue README) |
 | [kornia](https://github.com/kornia/kornia) | model loading, KeyNet, AffNet, HardNet, DeDoDe and others | Apache-2.0 (package metadata); each pretrained model it downloads may carry its own licence, see kornia's documentation |
 | [AdaLAM](https://github.com/cavalli1234/AdaLAM) (Cavalli et al.) | match filter, rewritten here from the paper and kornia's version (`src/ssbench/adalam.py`, `native/core.cpp`) | kornia's version: Apache-2.0; check the original repository's licence before redistributing |
+| [XFeat](https://github.com/verlab/accelerated_features) (Potje et al.) | rival method, run from a separate clone; none of its code or weights is in this repository | Apache-2.0 |
 | OpenCV (`opencv-python-headless`), PyTorch, NumPy, scikit-image, pytest | libraries | Apache-2.0, Apache-2.0 and others, BSD-3-Clause, BSD, MIT (package metadata) |
 | [SIMDe](https://github.com/simd-everywhere/simde) | translates the AVX2 code for ARM; downloaded by `scripts/build_native.sh` on ARM only, not stored here | MIT |
 
@@ -24,6 +25,7 @@ copyright notice with any redistribution. They are research checkpoints, not an 
 
 `src/ssbench/dash/model.npz` holds a linear projection fitted to DASH descriptors of 2,578 COCO val2017 photos. No image is included.
 `src/ssbench/dash/model_3d.npz` was fitted on 40 MegaDepth scenes (none from MegaDepth-1500), read from the Hugging Face copy `yslan/3dscene_megadepth`. No image is included.
+`src/ssbench/dash/lightglue_warm.npz` is a linear map from DASH to RootSIFT descriptors, fitted on 150 photos of the same MegaDepth scenes. LightGlue weights trained with `lg_train` derive from LightGlue (Apache-2.0).
 ScanNet-1500 is used for evaluation only and is subject to the ScanNet terms of use.
 
 ## Data (not included in this repository)

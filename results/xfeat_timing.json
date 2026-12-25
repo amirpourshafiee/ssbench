@@ -1,0 +1,119 @@
+{
+ "threads": 2,
+ "times_ms": {
+  "dash_upright_640_2048|adalam": {
+   "extract_two": 24.459201502395445,
+   "match": 4.738730500321253,
+   "pose": 17.83184300074936,
+   "features_and_match": 29.51529350139026
+  },
+  "dash_upright_640_4096|adalam": {
+   "extract_two": 27.412137998908293,
+   "match": 4.801793998922221,
+   "pose": 18.315786497623776,
+   "features_and_match": 31.664232999901287
+  },
+  "xfeat_640_4096|mnn": {
+   "extract_two": 113.34789649845334,
+   "match": 44.45843400208105,
+   "pose": 26.0924515005172,
+   "features_and_match": 159.6090990005905
+  },
+  "xfeat_640_4096|adalam": {
+   "extract_two": 117.72028650011634,
+   "match": 18.601424500957364,
+   "pose": 20.343822001450462,
+   "features_and_match": 136.13539099969785
+  },
+  "xfeat_star_640_10000|star": {
+   "extract_two": 200.52352549828356,
+   "match": 696.2275160021818,
+   "pose": 28.426894999938668,
+   "features_and_match": 899.6291240018763
+  },
+  "xfeat_640_4096|lighterglue": {
+   "extract_two": 116.7673640029534,
+   "match": 1226.8599120016006,
+   "pose": 27.90226400065876,
+   "features_and_match": 1362.557114001902
+  },
+  "dash_upright_1296_4096|adalam": {
+   "extract_two": 97.42962150085077,
+   "match": 37.173367501964094,
+   "pose": 18.915340999228647,
+   "features_and_match": 135.56623449767358
+  },
+  "xfeat_1296_4096|mnn": {
+   "extract_two": 467.3848309994355,
+   "match": 59.194516001298325,
+   "pose": 30.434843500188435,
+   "features_and_match": 525.0342570016073
+  },
+  "xfeat_star_1296_10000|star": {
+   "extract_two": 704.5572454971989,
+   "match": 616.9881499990879,
+   "pose": 25.12838750044466,
+   "features_and_match": 1327.8222464959981
+  },
+  "xfeat_1296_4096|lighterglue": {
+   "extract_two": 454.7079339972697,
+   "match": 1244.6505594998598,
+   "pose": 25.756718998309225,
+   "features_and_match": 1714.0823259996978
+  },
+  "dash_upright_1200_4096|adalam": {
+   "extract_two": 90.87584000008064,
+   "match": 43.9953000004607,
+   "pose": 23.337801998422947,
+   "features_and_match": 137.18389299720002
+  },
+  "dash_upright_1600_8192|adalam": {
+   "extract_two": 167.97557899917592,
+   "match": 152.9247270009364,
+   "pose": 30.051303998334333,
+   "features_and_match": 314.6138959982636
+  },
+  "dash3d_1600_2048|adalam": {
+   "extract_two": 142.1501895019901,
+   "match": 13.369384501856985,
+   "pose": 19.719862999409088,
+   "features_and_match": 156.52275500360702
+  },
+  "xfeat_1200_4096|mnn": {
+   "extract_two": 344.1283999964071,
+   "match": 40.610919499158626,
+   "pose": 39.87738249816175,
+   "features_and_match": 384.55039149448567
+  },
+  "xfeat_1600_8192|adalam": {
+   "extract_two": 639.1090090000944,
+   "match": 151.62407999923744,
+   "pose": 46.74560149942408,
+   "features_and_match": 754.1069360013353
+  },
+  "xfeat_star_1600_10000|star": {
+   "extract_two": 823.7508810016152,
+   "match": 597.7932685000269,
+   "pose": 60.94760049927572,
+   "features_and_match": 1425.1098455006286
+  },
+  "xfeat_1600_4096|lighterglue": {
+   "extract_two": 650.5093475007016,
+   "match": 1093.7446975003695,
+   "pose": 36.33534550135664,
+   "features_and_match": 1750.553937001314
+  },
+  "rootsift_1600_2048|adalam": {
+   "extract_two": 486.6300579997187,
+   "match": 10.363124998548301,
+   "pose": 10.62800050021906,
+   "features_and_match": 497.7644224964024
+  },
+  "aliked_1600_2048|lightglue": {
+   "extract_two": 4707.379782998032,
+   "match": 3583.5427724978217,
+   "pose": 23.487738500989508,
+   "features_and_match": 8331.764642001872
+  }
+ }
+}
