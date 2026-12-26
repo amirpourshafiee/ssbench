@@ -31,9 +31,11 @@ class DASH:
     def __init__(self, max_keypoints=0, model=DEFAULT_MODEL, pool=0, backend=None, device=None, **kw):
         """pool > 0 detects pool * max_keypoints candidates and keeps those the model's learned scorer ranks highest.
         backend: "native" (C++), "python", "gpu" (see gpu.py), or None for C++ when it is built, else Python.
-        device: for "gpu" only: "cuda", "mps", "cuda:1", ... None takes the first GPU it finds."""
+        device: for "gpu" only: "cuda", "mps", "cuda:1", ... None takes the first GPU it finds.
+        Other keywords set fields of Params (native/dash.hpp). fast=True describes faster on a CPU: one number in 20 comes out one higher or lower."""
         self.backend = backend or ("python" if core is None else "native")
         if device is not None and self.backend != "gpu": raise ValueError('device needs backend="gpu"')
+        if kw.get("fast") and self.backend == "gpu": raise ValueError('fast=True is for the CPU, not for backend="gpu"')
         m = _module(self.backend); self.e = m.Extractor(device) if self.backend == "gpu" else m.Extractor(); p = self.e.params; p.max_keypoints = max_keypoints
         if model is not None and not isinstance(model, dict): model = dict(np.load(model))
         if model:
@@ -50,11 +52,12 @@ class DASH:
     def describe(self, k, t): return self.e.describe(k, t)
     def timing(self): return self.e.timing()
 
-def match(d1, d2, kind1=None, kind2=None, ratio=0.9, norm2=512.0**2, threads=1):
-    """Mutual nearest neighbours with Lowe's ratio test, for vectors of one shared norm. Returns (m x 2 indices, m ratios)."""
+def match(d1, d2, kind1=None, kind2=None, ratio=0.9, norm2=512.0**2, threads=1, fast=False):
+    """Mutual nearest neighbours with Lowe's ratio test, for vectors of one shared norm. Returns (m x 2 indices, m ratios).
+    fast=True compares short lists only: see DashPairMatcher."""
     from .kinds import match_kinds
 
-    a, b, r = match_kinds(d1, d2, ratio, kind1, kind2, norm2, threads)
+    a, b, r = match_kinds(d1, d2, ratio, kind1, kind2, norm2, threads, fast)
     return np.stack([a, b], 1), r
 
 
@@ -70,9 +73,11 @@ class DashPairMatcher:
     grow=True makes the matches more exact and looks for up to 2000 keypoints of each photo that have none, by lining up patches (see grow.py); grow=<number>
     sets another limit. It implies consistent=True and runs on the CPU with any backend. A grown match pairs a keypoint of one photo with a computed place in the
     other. In info, `grown` marks these matches; their ratio is given as 1, since no descriptors were compared.
+    fast=True (CPU only) compares each keypoint with about 20 others instead of all: those whose descriptors differ from its own in the fewest signs. It also
+    describes keypoints with 16-bit whole numbers. A pair takes about 20% less time (30 to 45% less without 8-bit dot products) and has up to 1% fewer matches.
     """
-    def __init__(self, max_keypoints=8192, model=DEFAULT_MODEL, pool=0, ratio=0.8, votes=2048, threshold=0.004, threads=None, backend=None, consistent=False, views=False, device=None, saddles=False, grow=False):
-        kw = dict(model=model, pool=pool, threshold=threshold, threads=threads or _threads(), backend=backend, device=device, **(dict(saddles=True, saddle_weight=LAST) if saddles else {}))
+    def __init__(self, max_keypoints=8192, model=DEFAULT_MODEL, pool=0, ratio=0.8, votes=2048, threshold=0.004, threads=None, backend=None, consistent=False, views=False, device=None, saddles=False, grow=False, fast=False):
+        kw = dict(model=model, pool=pool, threshold=threshold, threads=threads or _threads(), backend=backend, device=device, fast=fast, **(dict(saddles=True, saddle_weight=LAST) if saddles else {}))
         self.a, self.b, self.pool, self.ratio, self.votes = DASH(max_keypoints, **kw), DASH(max_keypoints, **kw), pool, ratio, votes
         self.consistent, self.views, self.grow, self.threads = consistent, views, grow, kw["threads"]
     def match(self, img0, img1, angle=None):

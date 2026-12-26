@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from .kinds import check_fast, distances_py
 from .native import core, threads
 
 FLOOR = 2.0**-24  # smallest residual area, so that exact fits keep a finite confidence
@@ -31,19 +32,23 @@ class Params:
     min_inliers: int = 6
 
 
-def nearest(a, b, kind_a=None, kind_b=None, norm2=0.0, n_threads=None):
-    """For every row of a: nearest row of b of the same kind (-1 if there is none), distance ratio, and whether it is mutual."""
+def nearest(a, b, kind_a=None, kind_b=None, norm2=0.0, n_threads=None, fast=False):
+    """For every row of a: nearest row of b of the same kind (-1 if there is none), distance ratio, and whether it is mutual.
+
+    fast=True (8-bit descriptors only) compares each row with a short list of about 20 rows, those whose signs differ least from its own. It is 2 to 7 times
+    faster and misses some neighbours, mostly unclear ones. Mutual then means nearest among the rows that had it on their list."""
     a, b = np.asarray(a), np.asarray(b)
+    check_fast(a, b, fast)
     if a.dtype != np.int8 or b.dtype != np.int8:  # 8-bit descriptors have a faster matcher with the same result
         a, b = a.astype(np.float32, copy=False), b.astype(np.float32, copy=False)
     if len(a) == 0 or len(b) < 2:
         return np.full(len(a), -1, np.int32), np.ones(len(a), np.float32), np.zeros(len(a), bool)
     if core is None:
-        return nearest_py(a, b, kind_a, kind_b, norm2)
-    return core.nearest_by_kind(a, b, kind_a, kind_b, norm2, n_threads or threads())
+        return nearest_py(a, b, kind_a, kind_b, norm2, fast)
+    return core.nearest_by_kind(a, b, kind_a, kind_b, norm2, n_threads or threads(), fast)
 
 
-def nearest_py(a, b, kind_a=None, kind_b=None, norm2=0.0):
+def nearest_py(a, b, kind_a=None, kind_b=None, norm2=0.0, fast=False):
     a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
     nn, ratio, mutual = np.full(len(a), -1, np.int32), np.ones(len(a), np.float32), np.zeros(len(a), bool)
     ka, kb = (np.zeros(len(a), int), np.zeros(len(b), int)) if kind_a is None or kind_b is None else (np.asarray(kind_a), np.asarray(kind_b))
@@ -51,9 +56,7 @@ def nearest_py(a, b, kind_a=None, kind_b=None, norm2=0.0):
         p, q = np.nonzero(ka == g)[0], np.nonzero(kb == g)[0]
         if len(p) == 0 or len(q) < 2:
             continue
-        x, y = a[p], b[q]
-        na, nb = (norm2, norm2) if norm2 > 0 else ((x * x).sum(1)[:, None], (y * y).sum(1)[None])
-        d = np.maximum(na + nb - 2 * (x @ y.T), 0)
+        d = distances_py(a[p], b[q], norm2, fast)
         j = d.argmin(1)
         two = np.sqrt(np.partition(d, 1, axis=1)[:, :2])
         nn[p], mutual[p] = q[j], d.argmin(0)[j] == np.arange(len(p))

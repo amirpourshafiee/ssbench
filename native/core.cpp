@@ -83,8 +83,11 @@ void nearest(const float* A, int na, const float* B, int nb, int dim, float norm
   for (int j = 0; j < nb; j++) { float b = INF; for (int t = 0; t < T; t++) if (ci[t][j] >= 0 && cd[t][j] < b) { b = cd[t][j]; o.ba[j] = ci[t][j]; } }
 }
 
+static void search(const float* A, int na, const float* B, int nb, int dim, float norm2, int threads, bool, NN& o) { nearest(A, na, B, nb, dim, norm2, threads, o); }
+static void search(const int8_t* A, int na, const int8_t* B, int nb, int dim, float norm2, int threads, bool fast, NN& o) { (fast ? nearest_fast : (decltype(&nearest_fast))nearest)(A, na, B, nb, dim, norm2, threads, o); }
+
 template <class T>
-void nearest_by_kind(const T* A, const int* ka, int na, const T* B, const int* kb, int nb, int dim, float norm2, int threads, std::vector<int>& nn, std::vector<float>& ratio, std::vector<uint8_t>& mutual) {
+void nearest_by_kind(const T* A, const int* ka, int na, const T* B, const int* kb, int nb, int dim, float norm2, int threads, std::vector<int>& nn, std::vector<float>& ratio, std::vector<uint8_t>& mutual, bool fast) {
   nn.assign(na, -1); ratio.assign(na, 1.f); mutual.assign(na, 0); std::vector<int> kinds; const bool part = ka && kb;
   if (part) { kinds.assign(ka, ka + na); std::sort(kinds.begin(), kinds.end()); kinds.erase(std::unique(kinds.begin(), kinds.end()), kinds.end()); } else kinds.push_back(0);
   for (int g : kinds) {
@@ -92,14 +95,14 @@ void nearest_by_kind(const T* A, const int* ka, int na, const T* B, const int* k
     const int NA = (int)a.size(), NB = (int)b.size(); if (!NA || NB < 2) continue;
     auto take = [&](const T* X, const std::vector<int>& id) { std::vector<T> o(id.size() * dim); for (size_t i = 0; i < id.size(); i++) std::memcpy(&o[i * dim], X + (size_t)id[i] * dim, sizeof(T) * dim); return o; };
     const auto pa = part ? take(A, a) : std::vector<T>(), pb = part ? take(B, b) : std::vector<T>();
-    NN n; nearest(part ? pa.data() : A, NA, part ? pb.data() : B, NB, dim, norm2, threads, n);
+    NN n; search(part ? pa.data() : A, NA, part ? pb.data() : B, NB, dim, norm2, threads, fast, n);
     for (int i = 0; i < NA; i++) { const float y = std::sqrt(n.d2[i]); nn[a[i]] = b[n.ab[i]]; ratio[a[i]] = y > 0 ? std::sqrt(n.d1[i]) / y : 1.f; mutual[a[i]] = n.ba[n.ab[i]] == i; }
   }
 }
 
 template <class T>
 void match_ratio(const T* A, const int* ka, int na, const T* B, const int* kb, int nb, int dim, float norm2, float ratio, bool mutual, int threads,
-                 std::vector<int>& ia, std::vector<int>& ib, std::vector<float>& rr) {
+                 std::vector<int>& ia, std::vector<int>& ib, std::vector<float>& rr, bool fast) {
   ia.clear(); ib.clear(); rr.clear(); const bool part = ka && kb; std::vector<int> kinds;
   if (part) { kinds.assign(ka, ka + na); std::sort(kinds.begin(), kinds.end()); kinds.erase(std::unique(kinds.begin(), kinds.end()), kinds.end()); } else kinds.push_back(0);
   struct R { int a, b; float r; }; std::vector<R> all;
@@ -109,17 +112,17 @@ void match_ratio(const T* A, const int* ka, int na, const T* B, const int* kb, i
       auto take = [&](const T* X, const std::vector<int>& id, std::vector<T>& o) { o.resize(id.size() * dim); for (size_t i = 0; i < id.size(); i++) std::memcpy(&o[i * dim], X + (size_t)id[i] * dim, sizeof(T) * dim); };
       take(A, a, pa); take(B, b, pb); qa = pa.data(); qb = pb.data(); }
     if (!NA || NB < 2) continue;
-    NN n; nearest(qa, NA, qb, NB, dim, norm2, threads, n);
+    NN n; search(qa, NA, qb, NB, dim, norm2, threads, fast, n);
     for (int i = 0; i < NA; i++) { const int j = n.ab[i]; if (mutual && n.ba[j] != i) continue; const float x = std::sqrt(n.d1[i]), y = std::sqrt(n.d2[i]);
       if (x < ratio * y) all.push_back({part ? a[i] : i, part ? b[j] : j, x / y}); }
   }
   if (part) std::sort(all.begin(), all.end(), [](const R& x, const R& y) { return x.a < y.a; });
   for (auto& x : all) { ia.push_back(x.a); ib.push_back(x.b); rr.push_back(x.r); }
 }
-template void nearest_by_kind(const float*, const int*, int, const float*, const int*, int, int, float, int, std::vector<int>&, std::vector<float>&, std::vector<uint8_t>&);
-template void match_ratio(const float*, const int*, int, const float*, const int*, int, int, float, float, bool, int, std::vector<int>&, std::vector<int>&, std::vector<float>&);
-template void nearest_by_kind(const int8_t*, const int*, int, const int8_t*, const int*, int, int, float, int, std::vector<int>&, std::vector<float>&, std::vector<uint8_t>&);
-template void match_ratio(const int8_t*, const int*, int, const int8_t*, const int*, int, int, float, float, bool, int, std::vector<int>&, std::vector<int>&, std::vector<float>&);
+template void nearest_by_kind(const float*, const int*, int, const float*, const int*, int, int, float, int, std::vector<int>&, std::vector<float>&, std::vector<uint8_t>&, bool);
+template void match_ratio(const float*, const int*, int, const float*, const int*, int, int, float, float, bool, int, std::vector<int>&, std::vector<int>&, std::vector<float>&, bool);
+template void nearest_by_kind(const int8_t*, const int*, int, const int8_t*, const int*, int, int, float, int, std::vector<int>&, std::vector<float>&, std::vector<uint8_t>&, bool);
+template void match_ratio(const int8_t*, const int*, int, const int8_t*, const int*, int, int, float, float, bool, int, std::vector<int>&, std::vector<int>&, std::vector<float>&, bool);
 
 // ---- geometry of keypoint sets
 void nearest_2d(const double* a, int na, const double* b, int nb, int threads, int* ab, int* ba, double* dist) {

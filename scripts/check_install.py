@@ -53,8 +53,9 @@ if "--python-only" in sys.argv:
     assert native.core is None
 else:
     assert native.core is not None, "the C++ core is missing"
-    print("C++ core", native.core.match_kernels(), check(), check(consistent=True), check(model=MODEL_3D, pool=3), "viewpoint correction", check_views(), "match growing", check_grow())
-print("Python version", check(backend="python"), check(backend="python", model=MODEL_3D, pool=3), "viewpoint correction", check_views(backend="python"), "match growing", check_grow(backend="python"))
+    print("C++ core", native.core.match_kernels(), check(), check(consistent=True), check(model=MODEL_3D, pool=3), "viewpoint correction", check_views(), "match growing", check_grow(),
+          "fast", native.core.fast_kernels(), check(fast=True), check(consistent=True, fast=True))
+print("Python version", check(backend="python"), check(backend="python", model=MODEL_3D, pool=3), "viewpoint correction", check_views(backend="python"), "match growing", check_grow(backend="python"), "fast", check(backend="python", fast=True))
 f = DASH(500).detect_and_compute(photo())
 assert len(match(f[2], f[2], f[1], f[1])[0]) > 100
 extra = {"cv2", "torch", "scipy"} & set(sys.modules)

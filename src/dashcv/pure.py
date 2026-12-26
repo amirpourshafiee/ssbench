@@ -16,7 +16,7 @@ DARK, BRIGHT, SADDLE = 0, 1, 2
 
 def Params():
     return SimpleNamespace(max_keypoints=0, threshold=0.012, intervals=3, sigma0=1.0, extra=3, edge_ratio=10.0, saddles=False, saddle_weight=0.7,
-                           scale_power=0.25, balance=0.0, cell=48, ori_peak=0.8, upright=False, detector=0, upsample=False, threads=1)
+                           scale_power=0.25, balance=0.0, cell=48, ori_peak=0.8, upright=False, detector=0, upsample=False, threads=1, fast=False)
 
 
 def _blur(img, sigma):
@@ -42,6 +42,11 @@ class Extractor:
         if pool.shape[1] != P * P or (proj is not None and (np.shape(proj)[1] != raw or np.size(mean) != raw)):
             raise ValueError("projection does not match pooling layout")
         self.model = SimpleNamespace(support=[float(s) for s in support], pool=pool, cart=int(cart), power=float(mag_power), mean=mean, proj=proj, raw=raw)
+        if proj is not None:  # in whole numbers, for params.fast: see round_projection in native/dash.cpp
+            w, blocks = np.asarray(proj, np.float64), len(support) * ((cart > 0) + (len(pool) > cart))
+            unit = np.maximum(np.maximum(abs(w).max(1) / 4096, np.sqrt((w * w).sum(1) * blocks) * 8192 / 2e9), 1e-30)
+            whole = np.rint(w / unit[:, None])
+            self.model.whole, self.model.scale, self.model.shift = whole, (unit / 8192).astype(np.float32), (unit * (whole @ np.asarray(mean, np.float64))).astype(np.float32)
 
     def set_scorer(self, w1, b1, w2):
         if w1.shape[1] != self.model.raw + 6:
@@ -266,7 +271,8 @@ class Extractor:
         return np.concatenate(out, 1).astype(np.float32)
 
     def _project(self, raw):
-        d = (raw - self.model.mean) @ self.model.proj.T
+        m = self.model
+        d = (np.rint(raw * np.float32(8192)).astype(np.float64) @ m.whole.T).astype(np.float32) * m.scale - m.shift if self.params.fast else (raw - m.mean) @ m.proj.T
         return (d / np.sqrt((d * d).sum(1, keepdims=True) + 1e-12)).astype(np.float32)
 
     def describe(self, k, t):
@@ -336,14 +342,14 @@ def match_pair(e0, e1, img0, img1, pool, ratio, votes, angle=None, consistent=Fa
         e.params.max_keypoints = n * max(1, pool)
         K.append(e._detect(im))
         e.params.max_keypoints = n
-    share = 1.0
+    share, fast = 1.0, e0.params.fast
     if angle is None:
         q = []
         for e, (k, t) in zip(E, K):
             i = np.argsort(-k[:, 4], kind="stable")[:votes]
             k, t = e.orient(k[i], t[i])
             q.append((k, t, e._i8(e._project(e.raw(k)))))
-        i, j, _ = match_kinds_py(q[0][2], q[1][2], 0.9, q[0][1], q[1][1], 512.0**2)
+        i, j, _ = match_kinds_py(q[0][2], q[1][2], 0.9, q[0][1], q[1][1], 512.0**2, fast)
         angle, share = vote_rotation(q[1][0][j, 3] - q[0][0][i, 3])
     out = []
     for e, im, (k, t), a in zip(E, (img0, img1), K, (0.0, angle)):
@@ -351,10 +357,10 @@ def match_pair(e0, e1, img0, img1, pool, ratio, votes, angle=None, consistent=Fa
         k[:, 3] = a
         out.append(e.select_scored(k, t, im.shape) if pool else (k, t, e._i8(e._project(e.raw(k)))))
     if consistent:
-        nn, q, mutual = nearest_py(*(x[2].astype(np.float32) for x in out), out[0][1], out[1][1], 512.0**2)
+        nn, q, mutual = nearest_py(*(x[2].astype(np.float32) for x in out), out[0][1], out[1][1], 512.0**2, fast)
         c, maps = consensus_py(out[0][0][:, :2], out[1][0][:, :2], nn, q, mutual, img0.shape[::-1], img1.shape[::-1], (out[0][0][:, 2], out[1][0][:, 2]))
         i = np.nonzero((c > 0) & mutual)[0]
         if len(i) >= 8:
             return *out, i, nn[i], q[i], angle, share, maps
-    i, j, r = match_kinds_py(out[0][2], out[1][2], ratio, out[0][1], out[1][1], 512.0**2)
+    i, j, r = match_kinds_py(out[0][2], out[1][2], ratio, out[0][1], out[1][1], 512.0**2, fast)
     return *out, i, j, r, angle, share, np.zeros((0, 9), np.float32)

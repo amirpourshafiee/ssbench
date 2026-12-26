@@ -108,7 +108,7 @@ def match_view(dash, img0, img1, f0, f1, A, angle, threads=1):
         return None
     (k0, t0, d0), (k1, t1, d1) = (f, f1) if first else (f0, f)
     on = matcher(dash)
-    nn, q, mutual = on.nearest(d0, d1, t0, t1, 512.0**2, threads)
+    nn, q, mutual = on.nearest(d0, d1, t0, t1, 512.0**2, threads, fast=dash.e.params.fast)
     c, maps = on.consensus(k0[:, :2], k1[:, :2], nn, q, mutual, img0.shape[::-1], img1.shape[::-1], (k0[:, 2], k1[:, 2]), n_threads=threads)
     i = np.nonzero((c > 0) & mutual)[0]
     return k0[i, :2], k1[nn[i], :2], q[i], maps

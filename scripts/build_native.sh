@@ -19,5 +19,5 @@ case "$(uname -m)" in
 esac
 [ "$(uname -s)" = Darwin ] && FLAGS="$FLAGS -undefined dynamic_lookup" || FLAGS="$FLAGS -pthread"
 OUT=${OUT:-"src/dashcv/_native$($PY -c "import sysconfig; print(sysconfig.get_config_var('EXT_SUFFIX'))")"}
-$CXX $FLAGS $($PY -m pybind11 --includes) native/dash.cpp native/core.cpp native/filters.cpp native/grow.cpp native/match_i8.cpp native/parallel.cpp native/bind.cpp -o "$OUT"
+$CXX $FLAGS $($PY -m pybind11 --includes) native/dash.cpp native/core.cpp native/filters.cpp native/grow.cpp native/match_i8.cpp native/match_fast.cpp native/parallel.cpp native/bind.cpp -o "$OUT"
 echo "built $OUT"

@@ -25,6 +25,7 @@ struct Params {
   int detector = 0;            // 0 = det Hessian (blobs and saddles), 1 = Laplacian (blobs, as SIFT's DoG approximates)
   bool upsample = false;       // start the pyramid at twice the input resolution
   int threads = 1;
+  bool fast = false;           // projection in 16-bit numbers, and match_pair compares short lists only (match_fast.cpp)
 };
 
 enum Kind : int { DARK = 0, BRIGHT = 1, SADDLE = 2 };
@@ -33,6 +34,7 @@ struct KeyPoint { float x, y, sigma, angle, response; int kind; };
 
 constexpr int P = 16;          // samples per support side
 constexpr int NO = 8;          // orientation channels
+constexpr int SIX = 6;         // raw descriptors that project_fast takes at once
 
 // Pooling layout and projection. Loaded once from the trained model.
 struct Model {
@@ -47,6 +49,9 @@ struct Model {
   struct Box { int x, y0, y1; bool wide; };
   std::vector<Box> box;        // non-zero window of each cell, derived from pool
   void index_pool();
+  // The projection in 16-bit whole numbers, for Params::fast: panels of 16 rows, two raw values at a time. scale and shift turn a row's sum into its number.
+  std::vector<int16_t> whole; std::vector<float> scale, shift;
+  void round_projection();
   // Optional keypoint scorer: raw descriptor + 6 context numbers -> hidden ReLU layer -> score.
   int s_hidden = 0;
   std::vector<float> s_w1, s_b1, s_w2;  // hidden x (raw + 6), hidden, hidden
@@ -92,6 +97,8 @@ class Extractor {
   int w_ = 0, h_ = 0;
   void raw_desc(const KeyPoint& k, float* raw) const;
   void project(const float* raw, float* out) const;
+  void project_fast(const float* const* raw, int m, float* out) const;  // m <= SIX raw descriptors, out: m x out_dim
+  template <class F> void describe_range(const std::vector<KeyPoint>& k, int a, int b, F emit) const;  // emit(i, numbers of k[i])
   int orientations(const KeyPoint& k, float* ang) const;
   void sample(float x, float y, float sigma_step, float blur, float c, float s, int n, float* out) const;
 };
