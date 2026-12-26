@@ -18,8 +18,8 @@ points_a, points_b, info = DashPairMatcher(consistent=True).match(photo_a, photo
   NVIDIA or Apple GPU and needs PyTorch: `pip install "dashcv[gpu] @ git+https://github.com/amirpourshafiee/dashcv"`.
 - **More accurate, slower:** `DashPairMatcher(16384, saddles=True, grow=True)` finds more matches and places them more exactly, for about 2.3 times the time. It helps most on small photos (about 900 px), and only when
   PoseLib, not OpenCV's MAGSAC++, estimates the pose. Adding `views=True` gives the best accuracy, at about 5 times the time. See round seventeen in [`docs/experiments.md`](docs/experiments.md).
-- **Faster:** `DashPairMatcher(consistent=True, fast=True)` takes about 20% less time on a CPU, and 30 to 45% less on processors without 8-bit dot products, for up to 1% fewer matches.
-  So far its accuracy is checked on tuning photos only. See round eighteen.
+- **Faster:** `DashPairMatcher(consistent=True, fast=True)` takes about 20 to 30% less time on a CPU (Intel or Apple), and 30 to 45% less on processors without 8-bit dot products.
+  On four test sets accuracy changed by -0.4 to +0.8 points of AUC@5, with no consistent loss. A small loss on landmark photos is not excluded, so it is off by default. See round eighteen.
 - **Requirements:** Linux or macOS, Python 3.10 or newer, and a C++17 compiler (macOS: `xcode-select --install`; Debian or Ubuntu: `apt install g++`).
   Without a compiler, or on Windows (not tested there), set `DASHCV_NATIVE=0` before installing. That gives the Python version, about 12 times slower.
 - **Accuracy and speed:** on 17 unseen ETH3D scenes it is about level with ALIKED + LightGlue at a small fraction of the CPU time, and well ahead of SIFT. It is not better everywhere: see

@@ -1157,7 +1157,7 @@ Report: `results/grow_report.md`.
 The question was whether SURF, KAZE, AKAZE, SIFT's descendants and other methods without a neural network hold anything that would make DASH more accurate or faster. DASH already uses SURF's two main ideas: the Hessian blob detector, and
 comparing dark blobs only with dark ones. **For accuracy the answer is no. For speed it is yes: `fast=True`.**
 
-**This round was judged on tuning photos only**: 400 MegaDepth pairs (about 900 px), 360 indoor TUM pairs, and the image matching challenge's validation photos (PhotoTourism at 1600 px, PragueParks at 1024 px). No test set was looked at.
+**The ideas and settings were judged on tuning photos only**: 400 MegaDepth pairs (about 900 px), 360 indoor TUM pairs, and the image matching challenge's validation photos (PhotoTourism at 1600 px, PragueParks at 1024 px). `fast=True` was then scored once on the test sets (below).
 
 ### Accuracy: nothing to keep
 
@@ -1188,7 +1188,7 @@ Two changes, both on the CPU, both off by default. `DASH(fast=True)` uses the se
 
 Both give the same result on every processor and with any number of threads. The tests compare each instruction set with a NumPy version.
 
-Accuracy of the finished code, with minus without `fast=True`, AdaLAM, 8192 keypoints (indoors 4096):
+Accuracy of the finished code on tuning photos, with minus without `fast=True`, AdaLAM, 8192 keypoints (indoors 4096):
 
 | | pairs | matches per pair | AUC@5 |
 |---|---|---|---|
@@ -1200,6 +1200,19 @@ Accuracy of the finished code, with minus without `fast=True`, AdaLAM, 8192 keyp
 With a ratio test in place of AdaLAM it finds slightly more matches (207 to 217 on MegaDepth, correct ones 137 to 141), because the mutual check is a little looser: +0.8 [-0.4, +2.0], indoors +0.4 [-0.3, +1.1].
 Lists of 8 lose 2% of the correct matches and lists of 32 none, with no difference in AUC@5 that can be told from zero.
 
+**Test sets, scored once.** The rule was committed first (`docs/imc_protocol.md`, fourth look, d20bad2): `fast=True` may become the default if the interval for plain DASH stays above -0.5 on PhotoTourism and above -1.0 elsewhere. With minus without, AUC@5:
+
+| | plain DASH, 8192 keypoints (ScanNet 4096) | the rule | twice the keypoints |
+|---|---|---|---|
+| **PhotoTourism, 1800 pairs (main set)** | 62.6 to 62.2, -0.37 [-0.90, +0.16] | **not met** | +0.51 [+0.04, +0.96] |
+| PragueParks, 600 | 63.5 to 64.3, +0.78 [+0.29, +1.32] | met | +0.15 [-0.59, +0.94] |
+| MegaDepth, 1500, PoseLib | 65.5 to 65.6, +0.14 [-0.23, +0.55] | met | +0.12 [-0.27, +0.56] |
+| MegaDepth, MAGSAC++ | 61.0 to 60.7, -0.30 [-1.01, +0.41] | **not met**, narrowly | -0.75 [-1.46, -0.07] |
+| ScanNet, 1500 | 16.2 to 16.2, +0.01 [-0.45, +0.51] | met | -0.32 [-0.82, +0.25] |
+
+**So it stays an option.** There is no consistent loss: the differences go both ways, and the number of matches changes by 1% at most. But a loss of up to 0.9 on the main set is not excluded. The margin of 0.5 was also set too tight:
+the interval there is about 0.5 wide to each side, so even a method with no loss at all would have failed about half the time. That was noticed after scoring and changes nothing in the verdict. Report: `results/fast_report.md`.
+
 Milliseconds per pair, 12 MegaDepth-1500 pairs at 1600 px, AdaLAM, 2-core Xeon at 2.1 GHz, best of 3. The same processor was limited to the instructions of the other two kinds:
 
 | 1 thread | matching, 8192 keypoints | whole pair, 8192 | matching, 16384 | whole pair, 16384 |
@@ -1209,7 +1222,14 @@ Milliseconds per pair, 12 MegaDepth-1500 pairs at 1600 px, AdaLAM, 2-core Xeon a
 | AVX2 only | 108 to 17 | 430 to 289 | 412 to 58 | 830 to 460 |
 
 With 2 threads: 192 to 164 and 299 to 227 (AVX-512). At 16384 keypoints with saddle points and growing, 814 to 660; with viewpoint correction as well, 1737 to 1394 (1 thread). Describing both photos takes 139 to 90 at 8192 keypoints.
-`results/fast_timing.json` has the rest. The ARM code is checked under emulation, where it gives the same results as on Intel, but **it has not been timed**.
+`results/fast_timing.json` has the rest.
+
+On an Apple silicon Mac (in a Linux virtual machine, 10 pairs at 1600 px, best of 2 to 4, all 10 pairs faster in every run; `results/fast_timing_mac.json`):
+
+| | matching, 8192 keypoints | whole pair, 8192 | matching, 16384 | whole pair, 16384 |
+|---|---|---|---|---|
+| 1 thread | 70 to 17 | 704 to 537 | 241 to 53 | 1178 to 788 |
+| 4 threads | 19 to 5 | 212 to 164 | 65 to 16 | 345 to 236 |
 
 Dropped on the way:
 
@@ -1347,7 +1367,8 @@ PYTHONPATH=src python scripts/report_eth3d.py report <test> test.json choices.js
 PYTHONPATH=src python -m ssbench.bench_grow --root <test> --side 1600 --kpts 8192 --estimators "poselib10k 2.5" --out results/grow_imc_pt.json       # PragueParks: --side 1024 --estimators "poselib10k 4"
 PYTHONPATH=src python -m ssbench.bench_grow --root <megadepth1500> --side 1600 --kpts 8192 --estimators "poselib 2.5" "magsac 0.25" --out results/grow_md1500.json      # ScanNet: --side 1296 --kpts 4096 --estimators "poselib10k 4.5"
 bash scripts/report_grow.sh > results/grow_report.md && PYTHONPATH=src python scripts/time_grow.py --root <megadepth1500> --pairs 12 --out results/grow_timing.json
-# round eighteen: times of fast=True. Its accuracy was checked on tuning pairs only
+# round eighteen: fast=True. PragueParks, MegaDepth and ScanNet: sizes and estimators as in round seventeen
+PYTHONPATH=src python -m ssbench.bench_fast --root <test> --side 1600 --kpts 8192 --estimators "poselib10k 2.5" --out results/fast_imc_pt.json --against results/imc_pt_views.json      # then --report instead of --root
 PYTHONPATH=src python scripts/time_fast.py --root <megadepth1500> --out results/fast_timing.json
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json

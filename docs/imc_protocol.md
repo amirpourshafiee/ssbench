@@ -74,3 +74,5 @@ fifteen. First the stored scores of 24 pairs per set have to come out the same w
 
 **What counts.** Plain DASH, AUC@5, 95% interval over pairs. `fast=True` is good enough to be the default if the interval's lower end is above -0.5 on PhotoTourism and above -1.0 on each other set (on MegaDepth under both estimators).
 Otherwise it stays an option. Twice the keypoints is secondary, as are intervals over whole scenes. Speed on ARM is a separate condition: there it must not be slower.
+
+**Outcome, added after scoring, 2026-12-25.** Not met: PhotoTourism -0.37 [-0.90, +0.16], and MegaDepth with MAGSAC++ -0.30 [-1.01, +0.41]. `fast=True` stays an option. All 240 stored scores that were run again came out the same.

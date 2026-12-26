@@ -1,0 +1,176 @@
+{
+ "machine": "Apple silicon Mac, Linux virtual machine with 4 processors, NumPy 2.2.6, sdot and neon kernels",
+ "pairs": 10,
+ "side": 1600,
+ "unit": "ms, mean over pairs of the best round",
+ "runs": [
+  {
+   "threads": 1,
+   "keypoints": 8192,
+   "rounds": 1,
+   "pair": [
+    700.7,
+    537.4
+   ],
+   "describe": [
+    336.0,
+    221.4
+   ],
+   "match": [
+    70.5,
+    16.8
+   ],
+   "matches": [
+    970.0,
+    979.1
+   ]
+  },
+  {
+   "threads": 1,
+   "keypoints": 8192,
+   "rounds": 2,
+   "pair": [
+    708.1,
+    539.3
+   ],
+   "describe": [
+    340.8,
+    226.1
+   ],
+   "match": [
+    70.6,
+    17.1
+   ],
+   "matches": [
+    970.0,
+    979.1
+   ]
+  },
+  {
+   "threads": 1,
+   "keypoints": 8192,
+   "rounds": 2,
+   "pair": [
+    702.7,
+    533.4
+   ],
+   "describe": [
+    339.1,
+    222.9
+   ],
+   "match": [
+    70.3,
+    17.0
+   ],
+   "matches": [
+    970.0,
+    979.1
+   ]
+  },
+  {
+   "threads": 1,
+   "keypoints": 16384,
+   "rounds": 1,
+   "pair": [
+    1178.1,
+    787.9
+   ],
+   "describe": [
+    613.7,
+    398.8
+   ],
+   "match": [
+    241.3,
+    52.7
+   ],
+   "matches": [
+    1690.7,
+    1683.7
+   ]
+  },
+  {
+   "threads": 4,
+   "keypoints": 8192,
+   "rounds": 2,
+   "pair": [
+    211.8,
+    164.1
+   ],
+   "describe": [
+    92.0,
+    59.1
+   ],
+   "match": [
+    19.4,
+    5.4
+   ],
+   "matches": [
+    970.0,
+    979.1
+   ]
+  },
+  {
+   "threads": 4,
+   "keypoints": 8192,
+   "rounds": 2,
+   "pair": [
+    211.9,
+    164.3
+   ],
+   "describe": [
+    92.0,
+    59.0
+   ],
+   "match": [
+    19.3,
+    5.4
+   ],
+   "matches": [
+    970.0,
+    979.1
+   ]
+  },
+  {
+   "threads": 4,
+   "keypoints": 16384,
+   "rounds": 2,
+   "pair": [
+    345.1,
+    236.3
+   ],
+   "describe": [
+    166.3,
+    105.6
+   ],
+   "match": [
+    65.5,
+    15.7
+   ],
+   "matches": [
+    1690.7,
+    1683.7
+   ]
+  },
+  {
+   "threads": 4,
+   "keypoints": 16384,
+   "rounds": 2,
+   "pair": [
+    345.7,
+    235.7
+   ],
+   "describe": [
+    166.8,
+    105.4
+   ],
+   "match": [
+    65.4,
+    15.8
+   ],
+   "matches": [
+    1690.7,
+    1683.7
+   ]
+  }
+ ]
+}
