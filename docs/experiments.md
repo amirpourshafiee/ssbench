@@ -1152,6 +1152,37 @@ How to read this:
 
 Report: `results/grow_report.md`.
 
+## Round eighteen: DASH and the neural matchers on the same GPU
+
+The speed comparisons so far were on 2 CPU cores, where neural networks are at their worst. Here every method runs on the same rented GPU (`scripts/gpu_head_to_head.py`, plan in `docs/eth3d_protocol.md`, committed before scoring).
+Times: median over 21 ETH3D pairs at 1600 px, best of 3 runs, photos and matches in the computer's memory, pose estimation not included. The neural methods get both photos in one batch. "Fast" is LightGlue with 16-bit floats, early
+stopping and point pruning. Accuracy: all 1462 test pairs, scored on the A10. This is the third look at these photos; nothing in DASH was chosen on them.
+
+| | T4 | A10 | A100 | AUC@5 |
+|---|---|---|---|---|
+| DASH | 34 ms | 17 ms | 17 ms | 85.1 |
+| DASH, viewpoint correction, 16384 keypoints | 142 | 81 | 87 | 89.5 |
+| DASH, everything on (saddle points and growing as well) | 354 | 233 | 199 | **91.6** |
+| ALIKED 2048 + LightGlue / fast | 214 / 183 | 97 / 90 | 51 / 55 | 86.2 / 86.2 |
+| ALIKED 4096 + LightGlue / fast | 358 / 266 | 148 / 117 | 70 / 64 | 88.4 / 88.5 |
+| ALIKED 8192 + LightGlue / fast | 591 / 334 | 224 / 134 | 103 / 67 | 89.3 / 89.4 |
+| ALIKED 2048 + LightGlue, authors' package, fast | 170 | 88 | 58 | |
+| ALIKED 4096 + LightGlue, authors' package, fast | 201 | 97 | 62 | |
+| XFeat 4096 + LighterGlue | 71 | 39 | 52 | 73.2 |
+| XFeat 4096, nearest neighbours | 43 | 26 | 36 | 49.0 |
+
+- **The large speed lead is a CPU result.** On 2 cores DASH was about 17 to 40 times faster than ALIKED + LightGlue. On a GPU plain DASH is 3 to 6 times faster at about equal accuracy (-1.1 [-2.3, +0.2] against ALIKED 2048), and at
+  high accuracy the lead is gone or reversed: viewpoint correction against ALIKED 8192 fast (89.5 and 89.4) takes 0.4 times as long on a T4, 0.6 times on an A10, and 1.3 times on an A100.
+- **Round sixteen's lead over ALIKED + LightGlue came from ALIKED's 2048 keypoints.** With 4096 the difference is +1.0 [-0.1, +2.1] over pairs, with 8192 +0.1 [-1.0, +1.1]: level. The check row repeats round sixteen (86.2).
+- **"Everything on" is the most accurate setting measured here**, +2.1 [+1.1, +3.1] over pairs and [+0.2, +4.5] over scenes ahead of ALIKED 8192 fast. The plan had it scored for information only, and it is the slowest or among the slowest on
+  every GPU: 1.7 times ALIKED 8192 fast on the A10, 3 times on the A100.
+- LightGlue was trained with up to 2048 keypoints; that more keypoints help it here is a property of these large photos and need not hold elsewhere.
+- DASH gains nothing from an A100 over an A10: part of its work stays on the processor or in small steps. The rented machines have different processors, so times of one column should not be compared with those of another.
+- Not tried: `torch.compile`, TensorRT, many pairs in one batch, processing photos once and matching each with many others. The last two would favour the neural methods or both; one photo pair at a time is the case measured. The authors'
+  package was timed only, and it returned fewer matches at 4096 keypoints than kornia's (554 against 701), so kornia's accuracy may not carry over to it.
+
+Cost: 1.34 dollars. Report: `results/gpu_head_to_head_report.md`.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.
@@ -1280,6 +1311,9 @@ PYTHONPATH=src python scripts/report_eth3d.py report <test> test.json choices.js
 PYTHONPATH=src python -m ssbench.bench_grow --root <test> --side 1600 --kpts 8192 --estimators "poselib10k 2.5" --out results/grow_imc_pt.json       # PragueParks: --side 1024 --estimators "poselib10k 4"
 PYTHONPATH=src python -m ssbench.bench_grow --root <megadepth1500> --side 1600 --kpts 8192 --estimators "poselib 2.5" "magsac 0.25" --out results/grow_md1500.json      # ScanNet: --side 1296 --kpts 4096 --estimators "poselib10k 4.5"
 bash scripts/report_grow.sh > results/grow_report.md && PYTHONPATH=src python scripts/time_grow.py --root <megadepth1500> --pairs 12 --out results/grow_timing.json
+# round eighteen: needs a Modal account. <test> with real files instead of links
+SSBENCH_XFEAT_DIR=<clone> ETH3D_TEST=<test> modal run scripts/modal_head_to_head.py
+PYTHONPATH=src python scripts/report_head_to_head.py <test> results/gpu_head_to_head_{t4,a10,a100}.json > results/gpu_head_to_head_report.md
 # front-page figures of the README
 PYTHONPATH=src python -m ssbench.figures final --md results/rot_md_fresh.json results/rot_md_fresh_steer2.json results/rot_md_fresh_v3.json results/rot_md_fresh_zig_full.json results/rot_md_fresh_refine_learned.json --synth results/rot_synth_scale_multiscale.json results/rot_synth_scale_v3.json
 ```
