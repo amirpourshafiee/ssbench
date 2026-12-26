@@ -36,7 +36,7 @@ Relative camera pose on 17 ETH3D scenes that played no part in its design (AUC@5
 | DSP-SIFT (COLMAP) | 79.8 | 4.9 s |
 | RootSIFT (OpenCV) | 77.5 | 0.67 s |
 
-**This does not mean it is more accurate than ALIKED + LightGlue.** With 4096 keypoints for ALIKED the difference is within chance, and on landmark photos DASH is slightly behind. Indoors, on
+**This does not mean it is more accurate than ALIKED + LightGlue.** With 4096 or 8192 keypoints for ALIKED the two are level (88.5 and 89.4), on a GPU most of the speed lead is gone (on an A100 ALIKED + LightGlue is faster at equal accuracy), and on landmark photos DASH is slightly behind. Indoors, on
 ScanNet, XFeat with LighterGlue is better. DASH also needs many keypoints: with 2048 it is worse than ALIKED. All results, including the bad ones:
 [experiments](https://github.com/amirpourshafiee/dashcv/blob/main/docs/experiments.md).
 
