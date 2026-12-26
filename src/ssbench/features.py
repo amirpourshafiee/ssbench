@@ -139,6 +139,47 @@ class OrbExtractor:
         return Features(c(lambda k: k.pt, (2,)), (np.unpackbits(d, axis=1).astype(np.float32) * 2 - 1) / 16, c(lambda k: k.response), (w, h), c(lambda k: k.size), np.deg2rad(c(lambda k: k.angle)))
 
 
+class AkazeExtractor:
+    """AKAZE (Alcantarilla et al. 2013, OpenCV): keypoints in a nonlinear scale space and 486-bit M-LDB descriptors, as +1/-1 vectors of length 1 like ORB's."""
+
+    name = "akaze"
+
+    def __init__(self, max_kpts: int = 2048):
+        self.max_kpts = max_kpts
+        create = getattr(cv2, "AKAZE_create", None) or cv2.xfeatures2d.AKAZE_create  # OpenCV 5 moved it
+        self.akaze = create(threshold=5e-5)  # the default, 1e-3, leaves large budgets unfilled
+
+    def extract(self, rgb: np.ndarray) -> Features:
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        kps, d = self.akaze.detectAndCompute(gray, None)
+        d = np.zeros((0, 61), np.uint8) if d is None else d
+        bits = np.unpackbits(d, axis=1, bitorder="little")[:, :486].astype(np.float32)
+        return _strongest(kps, (bits * 2 - 1) / np.float32(np.sqrt(486)), gray, self.max_kpts)
+
+
+class SurfExtractor:
+    """SURF (Bay et al. 2006, OpenCV). The usual OpenCV packages leave it out: it needs a build with OPENCV_ENABLE_NONFREE. extended: 128 numbers instead of 64."""
+
+    def __init__(self, max_kpts: int = 2048, extended: bool = False):
+        self.name = "surf128" if extended else "surf"
+        self.max_kpts, self.dim = max_kpts, 128 if extended else 64
+        self.surf = cv2.xfeatures2d.SURF_create(hessianThreshold=10, extended=extended)  # low (default 100), to fill large budgets
+
+    def extract(self, rgb: np.ndarray) -> Features:
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        # detect first and describe only the keypoints that are kept: the low threshold finds many more
+        kps = sorted(self.surf.detect(gray, None), key=lambda k: -k.response)[:self.max_kpts]
+        kps, d = self.surf.compute(gray, kps) if kps else ([], None)
+        return _strongest(kps, np.zeros((0, self.dim), np.float32) if d is None else d, gray, self.max_kpts)
+
+
+def _strongest(kps, desc, gray, n) -> Features:
+    c = lambda f, m=(): np.array([f(k) for k in kps], np.float32).reshape(-1, *m)
+    r = c(lambda k: k.response)
+    i = np.argsort(-r, kind="stable")[:n]
+    return Features(c(lambda k: k.pt, (2,))[i], desc[i].astype(np.float32), r[i], gray.shape[::-1], c(lambda k: k.size)[i], np.deg2rad(c(lambda k: k.angle))[i])
+
+
 class DashExtractor:
     """DASH (the dashcv package). The low detection threshold lets it fill the keypoint budget; responses then rank the keypoints."""
 
@@ -372,6 +413,10 @@ def get_extractor(name: str, max_kpts: int = 2048):
         return DspSiftExtractor(max_kpts)
     if name == "orb":
         return OrbExtractor(max_kpts)
+    if name == "akaze":
+        return AkazeExtractor(max_kpts)
+    if name in ("surf", "surf128"):
+        return SurfExtractor(max_kpts, extended=name == "surf128")
     if name == "dash":
         return DashExtractor(max_kpts)
     if name == "dash_upright":  # no orientation: assumes both photos are upright, as ALIKED does

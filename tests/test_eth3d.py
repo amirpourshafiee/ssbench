@@ -77,7 +77,19 @@ def textured(seed=0):
     return np.repeat(x[..., None], 3, 2)
 
 
-@pytest.mark.parametrize("name", ["orb", "dspsift", "rootsift_upright", "dash_rootsift_upright"])
+def has_surf():
+    try:
+        cv2.xfeatures2d.SURF_create()
+        return True
+    except (AttributeError, cv2.error):
+        return False
+
+
+needs_surf = pytest.mark.skipif(not has_surf(), reason="this OpenCV was built without SURF")
+SURF = [pytest.param(n, marks=needs_surf) for n in ("surf", "surf128")]
+
+
+@pytest.mark.parametrize("name", ["orb", "dspsift", "rootsift_upright", "dash_rootsift_upright", "akaze", *SURF])
 def test_new_baselines_follow_a_known_shift(name):
     if name == "dspsift" and not HAS_COLMAP:
         pytest.skip("pycolmap is not installed")
@@ -105,7 +117,16 @@ def test_orb_distance_is_the_hamming_distance():
     assert 64 * ((f.descriptors[0] - f.descriptors[1]) ** 2).sum() == pytest.approx(cv2.norm(bits[0], bits[1], cv2.NORM_HAMMING))
 
 
-@pytest.mark.parametrize("name", ["orb", "dspsift", "rootsift_upright"])
+def test_akaze_distance_is_the_hamming_distance_and_the_strongest_are_kept():
+    im = textured()
+    f, few = get_extractor("akaze", 10000).extract(im), get_extractor("akaze", 50).extract(im)
+    k, bits = get_extractor("akaze").akaze.detectAndCompute(cv2.cvtColor(im, cv2.COLOR_RGB2GRAY), None)
+    i = np.argsort([-x.response for x in k], kind="stable")[:2]
+    assert 486 / 4 * ((f.descriptors[0] - f.descriptors[1]) ** 2).sum() == pytest.approx(cv2.norm(bits[i[0]], bits[i[1]], cv2.NORM_HAMMING), abs=1e-2)
+    assert len(few.keypoints) == 50 and few.scores.min() >= np.sort(f.scores)[-50]
+
+
+@pytest.mark.parametrize("name", ["orb", "dspsift", "rootsift_upright", "akaze", *SURF])
 def test_blank_photo(name):
     if name == "dspsift" and not HAS_COLMAP:
         pytest.skip("pycolmap is not installed")
