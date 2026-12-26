@@ -1270,6 +1270,24 @@ Dropped on the way:
 Measured, not built: **a look before matching**, for collections in which most pairs of photos do not overlap (preemptive matching, Wu 2013). Matching only the 2048 strongest keypoints takes 2.5 ms instead of 25 (900 px). Keeping pairs with at least 5
 mutual matches at ratio 0.8 kept 97% of the pairs that give 30 matches or more, and 4% of pairs from different places (10 scenes that did not set the limit).
 
+
+## Round twenty: AKAZE and SURF on ETH3D
+
+Rules: `docs/eth3d_protocol.md` (fourth use), committed before either ran on these photos. Settings from the 8 tuning scenes; 1462 test pairs scored once. RootSIFT and ORB, scored again on the photos downloaded anew, gave their old
+77.5 and 37.7 exactly. Times: median of 11 pairs, 2 CPU cores, features plus matching, all in one run (`results/classic_timing.json`).
+
+| | AUC@5 / 10 / 20 | DASH minus it, AUC@5 | time per pair |
+|---|---|---|---|
+| DASH (8192, AdaLAM) | 85.3 / 89.8 / 92.8 | | 0.18 s |
+| RootSIFT, ratio 0.8 | 77.5 / 83.0 / 87.0 | | 0.62 s |
+| AKAZE, ratio 0.9 | 56.5 / 64.7 / 71.5 | +28.8 [+26.9, +30.6], [+25.0, +32.2] | 0.90 s |
+| SURF (64 numbers), ratio 0.8 | 51.2 / 59.9 / 67.5 | +34.1 [+32.3, +35.9], [+30.9, +37.3] | 2.0 s |
+| ORB, ratio 0.9 | 37.7 / 46.2 / 54.1 | | 0.30 s |
+
+- SURF with 128 numbers was worse on the tuning scenes (37.2 against 45.7, mean of AUC@5, 10 and 20) and was not scored on the test.
+- SURF's time includes a low detection threshold (10). At OpenCV's default (100) its features take 1.6 s for a pair. OpenCV's own binary matcher was slower than the one used here for ORB and AKAZE.
+- These are OpenCV's versions of the methods, not the authors' programs.
+
 ## Reading the results
 
 - On real pairs both levers are large and separable on all 1500 pairs: the learned matcher adds 9 to 15 AUC@5 points, learned keypoints add 6 to 14 under the ratio test, and with LightGlue ALIKED beats DISK by 5 and RootSIFT by 8.

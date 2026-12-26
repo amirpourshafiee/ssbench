@@ -51,3 +51,11 @@ Whatever comes out goes into `experiments.md`.
 - ALIKED 2048 + LightGlue is scored again as a check: it has to come out near the 86.2 of the first run.
 - Methods with new options since then ("everything on": growing and saddle points) are scored once, for information.
 - Added after a trial with 3 timing pairs on a T4 and before any score was looked at: ALIKED + LightGlue is also timed with the LightGlue authors' own package, so that the comparison does not depend on how fast kornia's version is.
+
+## Fourth use of these test pairs: AKAZE and SURF
+
+- 2026-12-25, written before either was run on any ETH3D photo. Question: where do AKAZE and SURF stand next to SIFT, ORB and DASH? Nothing in DASH changes with the outcome.
+- Same rules as for RootSIFT, DSP-SIFT and ORB: size, budget (2048 or 8192), ratio and threshold are chosen on the 8 tuning scenes, then each is scored once on the 1462 test pairs. SURF comes with 64 or 128 numbers; the better
+  one on the tuning scenes is the row called SURF.
+- Both use lower detection thresholds than OpenCV's defaults, so that they can fill the budgets. SURF needs an OpenCV built with OPENCV_ENABLE_NONFREE; version 5.0.0 like the package used elsewhere.
+- The photos had been deleted and are downloaded and reduced again. RootSIFT and ORB are scored again with their old settings as a check: within 1 point of 77.5 and 37.7, or the new rows are not compared with the old ones.
