@@ -39,6 +39,7 @@ def test_batched_gpu_setup_equals_the_benchmark_setup(pair):
 
 
 def test_errors_of_a_perfect_and_an_empty_match_set():
+    pytest.importorskip("poselib")  # has no wheel for every machine
     r = np.random.default_rng(1)
     K, T = np.array([[500.0, 0, 320], [0, 500, 240], [0, 0, 1]]), np.eye(4)
     c, s = np.cos(0.2), np.sin(0.2)
