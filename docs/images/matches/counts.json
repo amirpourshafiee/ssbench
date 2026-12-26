@@ -1,0 +1,126 @@
+{
+ "Brick yard": {
+  "place": "brick_factory_02",
+  "photos": [
+   "DSC_3734.jpg",
+   "DSC_3849.jpg"
+  ],
+  "shared_points": 98,
+  "overlap": 0.213,
+  "correct_of_all": {
+   "DASH": [
+    72,
+    83
+   ],
+   "ALIKED + LightGlue": [
+    32,
+    47
+   ],
+   "XFeat + LighterGlue": [
+    88,
+    152
+   ],
+   "SIFT": [
+    2,
+    45
+   ],
+   "ORB": [
+    1,
+    96
+   ]
+  }
+ },
+ "Burnt warehouse": {
+  "place": "burnt_warehouse",
+  "photos": [
+   "DSC_1281.jpg",
+   "DSC_1301.jpg"
+  ],
+  "shared_points": 329,
+  "overlap": 0.17,
+  "correct_of_all": {
+   "DASH": [
+    81,
+    83
+   ],
+   "ALIKED + LightGlue": [
+    169,
+    210
+   ],
+   "XFeat + LighterGlue": [
+    258,
+    362
+   ],
+   "SIFT": [
+    53,
+    92
+   ],
+   "ORB": [
+    17,
+    115
+   ]
+  }
+ },
+ "Old hall": {
+  "place": "old_hall",
+  "photos": [
+   "DSC_3962.jpg",
+   "DSC_4077.jpg"
+  ],
+  "shared_points": 633,
+  "overlap": 0.208,
+  "correct_of_all": {
+   "DASH": [
+    395,
+    422
+   ],
+   "ALIKED + LightGlue": [
+    266,
+    289
+   ],
+   "XFeat + LighterGlue": [
+    414,
+    584
+   ],
+   "SIFT": [
+    203,
+    289
+   ],
+   "ORB": [
+    72,
+    203
+   ]
+  }
+ },
+ "Abandoned bakery": {
+  "place": "abandoned_bakery",
+  "photos": [
+   "010.jpg",
+   "021.jpg"
+  ],
+  "shared_points": 517,
+  "overlap": 0.171,
+  "correct_of_all": {
+   "DASH": [
+    446,
+    450
+   ],
+   "ALIKED + LightGlue": [
+    192,
+    218
+   ],
+   "XFeat + LighterGlue": [
+    38,
+    117
+   ],
+   "SIFT": [
+    185,
+    211
+   ],
+   "ORB": [
+    69,
+    176
+   ]
+  }
+ }
+}

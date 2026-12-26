@@ -13,7 +13,8 @@ redistribute anything.
 | [DISK](https://github.com/cvlab-epfl/disk) | detector and descriptor, loaded through kornia | Apache-2.0 (per the LightGlue README) |
 | [kornia](https://github.com/kornia/kornia) | model loading, KeyNet, AffNet, HardNet, DeDoDe and others | Apache-2.0 (package metadata); each pretrained model it downloads may carry its own licence, see kornia's documentation |
 | [COLMAP](https://github.com/colmap/colmap) (pycolmap) | the DSP-SIFT baseline, not bundled | BSD-3-Clause |
-| [ETH3D](https://www.eth3d.net) (Schoeps et al. 2017) | test photos, not bundled | not checked here; read the terms on their site before publishing or commercial use |
+| [ETH3D](https://www.eth3d.net) (Schoeps et al. 2017) | test photos, not bundled | CC BY-NC-SA 4.0 by the statement on their site (checked December 2026): credit, no commercial use, same license for derived images |
+| [Poly Haven](https://polyhaven.com/license) photo sets: brick_factory_02, burnt_warehouse, old_hall, abandoned_bakery | the match pictures in `docs/images/matches`, which show two photos of each place in gray | CC0: any use, no credit needed |
 | [AdaLAM](https://github.com/cavalli1234/AdaLAM) (Cavalli et al.) | match filter, rewritten here from the paper and kornia's version (`src/dashcv/adalam.py`, `native/core.cpp`) | kornia's version: Apache-2.0; check the original repository's licence before redistributing |
 | [XFeat](https://github.com/verlab/accelerated_features) (Potje et al.) | rival method, run from a separate clone; none of its code or weights is in this repository | Apache-2.0 |
 | OpenCV (`opencv-python-headless`), PyTorch, NumPy, scikit-image, pytest | libraries | Apache-2.0, Apache-2.0 and others, BSD-3-Clause, BSD, MIT (package metadata) |
