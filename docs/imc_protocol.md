@@ -64,7 +64,7 @@ match orders, to show what the two options add to it. It is a baseline and decid
 
 ## Fourth look: `fast=True` (committed on 2026-12-25, before any of these scores existed)
 
-**What is tested.** `DashPairMatcher(fast=True)`, round eighteen of `experiments.md`: short-list matching and a 16-bit projection. The purpose is speed, so the question is whether accuracy is lost, not whether it is gained.
+**What is tested.** `DashPairMatcher(fast=True)`, round nineteen of `experiments.md`: short-list matching and a 16-bit projection. The purpose is speed, so the question is whether accuracy is lost, not whether it is gained.
 Code and settings are those of the commit before this one. They were chosen on MegaDepth scenes outside the benchmarks, TUM indoor sequences and the challenge's validation photos.
 
 **Data.** PhotoTourism test (main set), PragueParks test, and all 1500 pairs each of MegaDepth-1500 and ScanNet-1500, each scored once.
