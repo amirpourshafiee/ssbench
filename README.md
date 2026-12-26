@@ -27,6 +27,31 @@ points_a, points_b, info = DashPairMatcher(consistent=True).match(photo_a, photo
 
 `dash` is another project on the Python package index, hence the name `dashcv`.
 
+## What the matches look like
+
+The same photo pair in every row. Blue: correct. Orange: wrong. Click a picture to enlarge it.
+
+| Brick yard | Burnt warehouse | Old hall | Abandoned bakery |
+|---|---|---|---|
+| [![Matches of five methods in a brick yard](docs/images/matches/brick_yard.jpg)](docs/images/matches/brick_yard.jpg) | [![Matches of five methods in a burnt warehouse](docs/images/matches/burnt_warehouse.jpg)](docs/images/matches/burnt_warehouse.jpg) | [![Matches of five methods in an old hall](docs/images/matches/old_hall.jpg)](docs/images/matches/old_hall.jpg) | [![Matches of five methods in an abandoned bakery](docs/images/matches/abandoned_bakery.jpg)](docs/images/matches/abandoned_bakery.jpg) |
+
+| correct / all matches | Brick yard | Burnt warehouse | Old hall | Abandoned bakery |
+|---|---|---|---|---|
+| DASH | 72 / 83 | 81 / 83 | 395 / 422 | 446 / 450 |
+| ALIKED + LightGlue | 32 / 47 | 169 / 210 | 266 / 289 | 192 / 218 |
+| XFeat + LighterGlue | 88 / 152 | 258 / 362 | 414 / 584 | 38 / 117 |
+| SIFT, ratio test | 2 / 45 | 53 / 92 | 203 / 289 | 185 / 211 |
+| ORB, ratio test | 1 / 96 | 17 / 115 | 72 / 203 | 69 / 176 |
+
+**These four pairs are illustrations, not a benchmark, and they flatter DASH.** On the 1462 ETH3D test pairs, ALIKED + LightGlue is slightly ahead of this version of DASH (86.2 against 84.9 AUC@5, the area
+under the pose-error curve up to 5 degrees). In the brick yard ALIKED's camera pose is also closer (3.6 degrees off, DASH 7.7), though from fewer correct matches.
+
+- **Pairs:** the places were picked by eye; a fixed rule took one pair from each before any method ran.
+- **Correct** means within 3 px of the line predicted by the camera positions, which COLMAP worked out from all photos of the place, using SIFT features. A wrong match along that line passes, which is likeliest on
+  repeated bricks.
+- **Settings:** plain DASH with 8192 keypoints; the others as chosen for ETH3D.
+- **Photos:** [Poly Haven](https://polyhaven.com), CC0, so the pictures are free to reuse. Made by `scripts/match_figures.py`.
+
 # The benchmark behind it: what actually improves on SIFT?
 
 DASH came out of this benchmark, which is the rest of this repository. Its code is in `src/ssbench` and needs a clone, not the pip package.
