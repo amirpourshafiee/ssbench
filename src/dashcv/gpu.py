@@ -685,7 +685,7 @@ class Matcher:
         return None if x is None else torch.as_tensor(np.asarray(x), dtype=dtype).to(self.dev)
 
     @_offline
-    def nearest(self, a, b, kind_a=None, kind_b=None, norm2=0.0, n_threads=None):
+    def nearest(self, a, b, kind_a=None, kind_b=None, norm2=0.0, n_threads=None, fast=False):  # fast is for the CPU: DASH refuses it here
         nn, ratio, mutual = _by_kind(self._t(a, None), self._t(b, None), self._t(kind_a, torch.int64), self._t(kind_b, torch.int64), norm2)
         return _host(nn.to(torch.int32), ratio, mutual)
 

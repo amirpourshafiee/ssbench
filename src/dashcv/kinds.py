@@ -10,17 +10,36 @@ import numpy as np
 from .native import core, threads
 
 CTX_RADII = (1.5, 4.5)  # in units of the mean keypoint spacing, so crowding does not depend on resolution or budget
+LIST = 16  # fast=True: how many descriptors each one is compared with, not counting ties for the last place (native/match_fast.cpp)
 
 
-def match_kinds(a, b, ratio, kind_a=None, kind_b=None, norm2=0.0, n_threads=None):
-    """Mutual matches restricted to keypoints of equal kind. norm2 > 0 says every descriptor has that squared norm.
+def match_kinds(a, b, ratio, kind_a=None, kind_b=None, norm2=0.0, n_threads=None, fast=False):
+    """Mutual matches restricted to keypoints of equal kind. norm2 > 0 says every descriptor has that squared norm. fast: see distances_py.
     Returns (indices in a, indices in b, distance ratios)."""
+    check_fast(a, b, fast)
     if core is None:
-        return match_kinds_py(a, b, ratio, kind_a, kind_b, norm2)
-    return core.match_ratio(a, b, ratio, True, kind_a, kind_b, norm2, n_threads or threads())
+        return match_kinds_py(a, b, ratio, kind_a, kind_b, norm2, fast)
+    return core.match_ratio(a, b, ratio, True, kind_a, kind_b, norm2, n_threads or threads(), fast)
 
 
-def match_kinds_py(a, b, ratio, kind_a=None, kind_b=None, norm2=0.0):
+def check_fast(a, b, fast):
+    if fast and not np.asarray(a).dtype == np.asarray(b).dtype == np.int8:
+        raise ValueError("fast=True needs 8-bit descriptors")
+
+
+def distances_py(x, y, norm2=0.0, fast=False):
+    """Squared distances between the rows of x and of y. fast: only for the short list of each row of x, infinite elsewhere. On the list are the LIST rows
+    of y whose signs differ least from its own, and those that tie with the last of them. Counts are taken for up to 248 numbers, as in the C++ version."""
+    na, nb = (norm2, norm2) if norm2 > 0 else ((x * x).sum(1)[:, None], (y * y).sum(1)[None])
+    d = np.maximum(na + nb - 2 * (x @ y.T), 0)
+    if not fast or x.shape[1] > 248:
+        return d
+    s, t = (np.where(v < 0, -1, 1).astype(np.float32) for v in (x, y))
+    differ, n = -(s @ t.T), min(LIST, len(y))  # grows with the number of signs that differ
+    return np.where(differ <= np.partition(differ, n - 1, axis=1)[:, n - 1:n], d, np.inf)
+
+
+def match_kinds_py(a, b, ratio, kind_a=None, kind_b=None, norm2=0.0, fast=False):
     a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
     ka, kb = (np.zeros(len(a), int), np.zeros(len(b), int)) if kind_a is None or kind_b is None else (np.asarray(kind_a), np.asarray(kind_b))
     I, J, R = [], [], []
@@ -28,9 +47,7 @@ def match_kinds_py(a, b, ratio, kind_a=None, kind_b=None, norm2=0.0):
         p, q = np.nonzero(ka == g)[0], np.nonzero(kb == g)[0]
         if len(p) == 0 or len(q) < 2:
             continue
-        x, y = a[p], b[q]
-        na, nb = (norm2, norm2) if norm2 > 0 else ((x * x).sum(1)[:, None], (y * y).sum(1)[None])
-        d = np.maximum(na + nb - 2 * (x @ y.T), 0)
+        d = distances_py(a[p], b[q], norm2, fast)
         j = d.argmin(1)
         two = np.sqrt(np.partition(d, 1, axis=1)[:, :2])
         ok = (d.argmin(0)[j] == np.arange(len(p))) & (two[:, 0] < ratio * two[:, 1])

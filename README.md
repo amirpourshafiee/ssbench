@@ -18,6 +18,8 @@ points_a, points_b, info = DashPairMatcher(consistent=True).match(photo_a, photo
   NVIDIA or Apple GPU and needs PyTorch: `pip install "dashcv[gpu] @ git+https://github.com/amirpourshafiee/dashcv"`.
 - **More accurate, slower:** `DashPairMatcher(16384, saddles=True, grow=True)` finds more matches and places them more exactly, for about 2.3 times the time. It helps most on small photos (about 900 px), and only when
   PoseLib, not OpenCV's MAGSAC++, estimates the pose. Adding `views=True` gives the best accuracy, at about 5 times the time. See round seventeen in [`docs/experiments.md`](docs/experiments.md).
+- **Faster:** `DashPairMatcher(consistent=True, fast=True)` takes about 20 to 30% less time on a CPU (Intel or Apple), and 30 to 45% less on processors without 8-bit dot products.
+  On four test sets accuracy changed by -0.4 to +0.8 points of AUC@5, with no consistent loss. A small loss on landmark photos is not excluded, so it is off by default. See round nineteen.
 - **Requirements:** Linux or macOS, Python 3.10 or newer, and a C++17 compiler (macOS: `xcode-select --install`; Debian or Ubuntu: `apt install g++`).
   Without a compiler, or on Windows (not tested there), set `DASHCV_NATIVE=0` before installing. That gives the Python version, about 12 times slower.
 - **Accuracy and speed:** on 17 unseen ETH3D scenes it is about level with ALIKED + LightGlue at a small fraction of the CPU time, and well ahead of SIFT. It is not better everywhere: see
@@ -154,7 +156,7 @@ The same matcher runs on a GPU (graphics processing unit) with `DashPairMatcher(
 | `native/`, `scripts/build_native.sh` | optional C++ core for DASH and the slow numeric loops (needs a C++17 compiler and pybind11). Without it, everything runs in Python |
 | `checkpoints/` | fine-tuned weights (v1 to v3) and fitted steerers |
 | `results/` | raw per-pair results (JSON), reports and figures |
-| `docs/experiments.md` | **the full experiment log**: all seventeen rounds, every table, and the commands that reproduce them |
+| `docs/experiments.md` | **the full experiment log**: all nineteen rounds, every table, and the commands that reproduce them |
 | `docs/writeup.md` | a short narrative write-up |
 
 Tests: `PYTHONPATH=src:tests python -m pytest -q`. GitHub runs them on Linux x86, Linux ARM and an Apple silicon Mac for every pull request, with and without the C++ core (`.github/workflows/tests.yml`), and builds and checks the pip packages when their contents change (`packages.yml`). Releases to PyPI: [`docs/releasing.md`](docs/releasing.md). Figures: `PYTHONPATH=src python -m ssbench.figures final --md <results> --synth <results>`

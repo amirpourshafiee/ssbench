@@ -354,17 +354,57 @@ void Extractor::project(const float* raw, float* out) const {
   nn = 1.f / std::sqrt(nn + 1e-12f); for (int d = 0; d < D; d++) out[d] *= nn;
 }
 
+// Raw values (0 to 1) times 2^13 and weights of at most 2^12 are multiplied and added without rounding. Before the last rounding to 8 bits the numbers are
+// within .1 of those of project(), so about one in twenty comes out one higher or lower.
+constexpr float RAW = 8192, MOST = 4096;
+void Model::round_projection() {
+  const int R = raw_dim(), D = (out_dim + 15) & ~15, blocks = (int)support.size() * ((cart_cells > 0) + (cells > cart_cells)); whole.assign((size_t)D * R, 0); scale.assign(D, 0); shift.assign(D, 0);
+  for (int d = 0; d < out_dim; d++) { const float* w = &proj[(size_t)d * R]; double top = 0, sq = 0, m = 0; for (int i = 0; i < R; i++) { top = std::max(top, std::fabs((double)w[i])); sq += (double)w[i] * w[i]; }
+    const double s = std::max({top / MOST, std::sqrt(sq * blocks) * RAW / 2e9, 1e-30});  // each block of a raw descriptor has length 1, so no sum can reach 2^31
+    for (int i = 0; i < R; i++) { const long q = std::lrint(w[i] / s); whole[((size_t)(d / 16) * (R / 2) + i / 2) * 32 + 2 * (d % 16) + i % 2] = (int16_t)q; m += q * (double)mean[i]; }
+    scale[d] = (float)(s / RAW); shift[d] = (float)(s * m); }
+}
+void Extractor::project_fast(const float* const* raw, int m, float* out) const {
+  const int R = mdl.raw_dim(), D = mdl.out_dim, panels = (int)mdl.scale.size() / 16; std::vector<int16_t> buf((size_t)SIX * (R + 16)); const int16_t* x[SIX]; std::vector<float> f((size_t)SIX * panels * 16);
+  for (int k = 0; k < SIX; k++) { int16_t* q = &buf[(size_t)k * (R + 16)]; x[k] = q; const float* r = raw[std::min(k, m - 1)];
+    for (int i = 0; i < R; i += 8) { const __m256i v = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(r + i), _mm256_set1_ps(RAW))); _mm_storeu_si128((__m128i*)(q + i), _mm_packs_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1))); } }
+  for (int p = 0; p < panels; p++) { const int16_t* w = mdl.whole.data() + (size_t)p * R * 16; const float *sc = &mdl.scale[(size_t)p * 16], *sh = &mdl.shift[(size_t)p * 16];
+#if defined(__ARM_NEON) && defined(__aarch64__)
+    int32x4_t c[SIX][4]; for (auto& y : c) for (auto& z : y) z = vdupq_n_s32(0);
+    for (int i = 0; i < R; i += 2, w += 32) { const int16x8x2_t a = vld2q_s16(w), b = vld2q_s16(w + 16);  // rows 0 to 7 and 8 to 15; first and second raw value
+#pragma GCC unroll 6
+      for (int k = 0; k < SIX; k++) { const int16_t u = x[k][i], v = x[k][i + 1];
+        c[k][0] = vmlal_n_s16(vmlal_n_s16(c[k][0], vget_low_s16(a.val[0]), u), vget_low_s16(a.val[1]), v); c[k][1] = vmlal_high_n_s16(vmlal_high_n_s16(c[k][1], a.val[0], u), a.val[1], v);
+        c[k][2] = vmlal_n_s16(vmlal_n_s16(c[k][2], vget_low_s16(b.val[0]), u), vget_low_s16(b.val[1]), v); c[k][3] = vmlal_high_n_s16(vmlal_high_n_s16(c[k][3], b.val[0], u), b.val[1], v); } }
+    for (int k = 0; k < SIX; k++) for (int e = 0; e < 4; e++) vst1q_f32(&f[((size_t)k * panels + p) * 16 + 4 * e], vsubq_f32(vmulq_f32(vcvtq_f32_s32(c[k][e]), vld1q_f32(sc + 4 * e)), vld1q_f32(sh + 4 * e)));
+#else
+    __m256i c[SIX][2]; for (auto& y : c) y[0] = y[1] = _mm256_setzero_si256();
+    for (int i = 0; i < R; i += 2, w += 32) { const __m256i a = _mm256_loadu_si256((const __m256i*)w), b = _mm256_loadu_si256((const __m256i*)(w + 16));
+#pragma GCC unroll 6
+      for (int k = 0; k < SIX; k++) { int two; std::memcpy(&two, x[k] + i, 4); const __m256i v = _mm256_set1_epi32(two); c[k][0] = _mm256_add_epi32(c[k][0], _mm256_madd_epi16(v, a)); c[k][1] = _mm256_add_epi32(c[k][1], _mm256_madd_epi16(v, b)); } }
+    for (int k = 0; k < SIX; k++) for (int e = 0; e < 2; e++) _mm256_storeu_ps(&f[((size_t)k * panels + p) * 16 + 8 * e], _mm256_sub_ps(_mm256_mul_ps(_mm256_cvtepi32_ps(c[k][e]), _mm256_loadu_ps(sc + 8 * e)), _mm256_loadu_ps(sh + 8 * e)));
+#endif
+  }
+  for (int k = 0; k < m; k++) { const float* y = &f[(size_t)k * panels * 16]; float nn = 0; for (int d = 0; d < D; d++) nn += y[d] * y[d]; nn = 1.f / std::sqrt(nn + 1e-12f); for (int d = 0; d < D; d++) out[(size_t)k * D + d] = y[d] * nn; }
+}
+
+template <class F> void Extractor::describe_range(const std::vector<KeyPoint>& k, int a, int b, F emit) const {
+  const int R = mdl.raw_dim() + 8, D = mdl.out_dim, n = prm.fast ? SIX : 1; std::vector<float> raw((size_t)n * R), f((size_t)n * D); const float* r[SIX]; for (int j = 0; j < n; j++) r[j] = &raw[(size_t)j * R];
+  for (int i = a; i < b; i += n) { const int m = std::min(n, b - i); for (int j = 0; j < m; j++) raw_desc(k[i + j], &raw[(size_t)j * R]);
+    if (prm.fast) project_fast(r, m, f.data()); else project(raw.data(), f.data());
+    for (int j = 0; j < m; j++) emit(i + j, &f[(size_t)j * D]); }
+}
 void Extractor::describe(const std::vector<KeyPoint>& k, float* out) {
   auto t0 = clk::now(); const int R = mdl.raw_dim(), D = mdl.out_dim ? mdl.out_dim : R;
-  parallel_for((int)k.size(), prm.threads, [&](int a, int b, int) { std::vector<float> raw(R + 8);
-    for (int i = a; i < b; i++) { raw_desc(k[i], raw.data()); if (mdl.out_dim) project(raw.data(), out + (size_t)i * D); else std::memcpy(out + (size_t)i * D, raw.data(), sizeof(float) * D); } });
+  parallel_for((int)k.size(), prm.threads, [&](int a, int b, int) {
+    if (mdl.out_dim) { describe_range(k, a, b, [&](int i, const float* f) { std::memcpy(out + (size_t)i * D, f, sizeof(float) * D); }); return; }
+    std::vector<float> raw(R + 8); for (int i = a; i < b; i++) { raw_desc(k[i], raw.data()); std::memcpy(out + (size_t)i * D, raw.data(), sizeof(float) * D); } });
   timing.describe = ms(t0);
 }
 static inline void quantise(const float* f, int D, int8_t* o) { for (int d = 0; d < D; d++) o[d] = (int8_t)std::max(-127.f, std::min(127.f, std::nearbyint(f[d] * 512.f))); }
 void Extractor::describe_i8(const std::vector<KeyPoint>& k, int8_t* out) {
   auto t0 = clk::now(); const int D = mdl.out_dim;
-  parallel_for((int)k.size(), prm.threads, [&](int a, int b, int) { std::vector<float> raw(mdl.raw_dim() + 8), f(D);
-    for (int i = a; i < b; i++) { raw_desc(k[i], raw.data()); project(raw.data(), f.data()); quantise(f.data(), D, out + (size_t)i * D); } });
+  parallel_for((int)k.size(), prm.threads, [&](int a, int b, int) { describe_range(k, a, b, [&](int i, const float* f) { quantise(f, D, out + (size_t)i * D); }); });
   timing.describe = ms(t0);
 }
 
@@ -393,7 +433,10 @@ std::vector<KeyPoint> Extractor::select_scored(const std::vector<KeyPoint>& k, i
   std::vector<int> id(n); std::iota(id.begin(), id.end(), 0); const int m = N > 0 ? std::min(N, n) : n;
   std::partial_sort(id.begin(), id.begin() + m, id.end(), [&](int a, int b) { return sc[a] != sc[b] ? sc[a] > sc[b] : a < b; });
   std::vector<KeyPoint> out(m); desc.resize((size_t)m * D);
-  parallel_for(m, prm.threads, [&](int a, int b, int) { std::vector<float> f(D); for (int i = a; i < b; i++) { out[i] = k[id[i]]; out[i].response = sc[id[i]]; project(&raw[(size_t)id[i] * (R + 8)], f.data()); quantise(f.data(), D, &desc[(size_t)i * D]); } });
+  parallel_for(m, prm.threads, [&](int a, int b, int) { const int six = prm.fast ? SIX : 1; std::vector<float> f((size_t)six * D); const float* r[SIX];
+    for (int i = a; i < b; i += six) { const int c = std::min(six, b - i); for (int j = 0; j < c; j++) { out[i + j] = k[id[i + j]]; out[i + j].response = sc[id[i + j]]; r[j] = &raw[(size_t)id[i + j] * (R + 8)]; }
+      if (prm.fast) project_fast(r, c, f.data()); else project(r[0], f.data());
+      for (int j = 0; j < c; j++) quantise(&f[(size_t)j * D], D, &desc[(size_t)(i + j) * D]); } });
   timing.score = ms(t0); return out;
 }
 
@@ -407,7 +450,7 @@ std::vector<KeyPoint> Extractor::orient(const std::vector<KeyPoint>& k) const {
 // orientations, their angle differences vote for one rotation, and then every keypoint is described at angle 0 in the
 // first photo and at that rotation in the second.
 PairResult match_pair(Extractor& E0, Extractor& E1, const uint8_t* a, int wa, int ha, const uint8_t* b, int wb, int hb, int pool, float ratio, int votes, bool find_rotation, float given, bool consistent) {
-  PairResult o; const int D = E0.mdl.out_dim, th = E0.prm.threads; const bool sc = pool > 0; std::vector<KeyPoint> K[2]; Extractor* E[2] = {&E0, &E1}; const uint8_t* im[2] = {a, b}; const int W[2] = {wa, wb}, H[2] = {ha, hb};
+  PairResult o; const int D = E0.mdl.out_dim, th = E0.prm.threads; const bool sc = pool > 0, fast = E0.prm.fast; std::vector<KeyPoint> K[2]; Extractor* E[2] = {&E0, &E1}; const uint8_t* im[2] = {a, b}; const int W[2] = {wa, wb}, H[2] = {ha, hb};
   for (int s = 0; s < 2; s++) { Params p = E[s]->prm; E[s]->prm.upright = true; if (sc) E[s]->prm.max_keypoints = p.max_keypoints * pool; K[s] = E[s]->detect(im[s], W[s], H[s], W[s]); E[s]->prm = p; }
   std::vector<int> ia, ib; std::vector<float> r; const float n2 = 512.f * 512.f;
   auto kinds = [](const std::vector<KeyPoint>& k) { std::vector<int> v(k.size()); for (size_t i = 0; i < k.size(); i++) v[i] = k[i].kind; return v; };
@@ -416,7 +459,7 @@ PairResult match_pair(Extractor& E0, Extractor& E1, const uint8_t* a, int wa, in
     std::vector<KeyPoint> q[2]; std::vector<int8_t> d[2];
     for (int s = 0; s < 2; s++) { q[s] = K[s]; const int m = std::min((int)q[s].size(), votes); std::partial_sort(q[s].begin(), q[s].begin() + m, q[s].end(), [](const KeyPoint& x, const KeyPoint& y) { return x.response > y.response; });
       q[s].resize(m); q[s] = E[s]->orient(q[s]); d[s].resize(q[s].size() * D); E[s]->describe_i8(q[s], d[s].data()); }
-    auto k0 = kinds(q[0]), k1 = kinds(q[1]); core::match_ratio(d[0].data(), k0.data(), (int)k0.size(), d[1].data(), k1.data(), (int)k1.size(), D, n2, .9f, true, th, ia, ib, r);
+    auto k0 = kinds(q[0]), k1 = kinds(q[1]); core::match_ratio(d[0].data(), k0.data(), (int)k0.size(), d[1].data(), k1.data(), (int)k1.size(), D, n2, .9f, true, th, ia, ib, r, fast);
     std::vector<float> df(ia.size()); for (size_t i = 0; i < ia.size(); i++) df[i] = q[1][ib[i]].angle - q[0][ia[i]].angle;
     core::vote_rotation(df.data(), (int)df.size(), o.angle, o.support);
   }
@@ -426,14 +469,14 @@ PairResult match_pair(Extractor& E0, Extractor& E1, const uint8_t* a, int wa, in
   auto k0 = kinds(o.k[0]), k1 = kinds(o.k[1]);
   if (consistent) {  // AdaLAM on all nearest neighbours; with too few survivors, the ratio test below decides
     std::vector<int> nn; std::vector<float> q, p[2], s[2]; std::vector<uint8_t> mu; const int n = (int)k0.size();
-    core::nearest_by_kind(d[0].data(), k0.data(), n, d[1].data(), k1.data(), (int)k1.size(), D, n2, th, nn, q, mu);
+    core::nearest_by_kind(d[0].data(), k0.data(), n, d[1].data(), k1.data(), (int)k1.size(), D, n2, th, nn, q, mu, fast);
     for (int t = 0; t < 2; t++) for (auto& k : o.k[t]) { p[t].push_back(k.x); p[t].push_back(k.y); s[t].push_back(k.sigma); }
     std::vector<float> c(n); core::adalam(p[0].data(), p[1].data(), n, nn.data(), q.data(), mu.data(), s[0].data(), s[1].data(), nullptr, nullptr, (float)wa * ha, (float)wb * hb, core::AdalamParams(), th, c.data(), &o.maps);
     for (int i = 0; i < n; i++) if (c[i] > 0 && mu[i]) { o.ia.push_back(i); o.ib.push_back(nn[i]); o.ratio.push_back(q[i]); }
     if (o.ia.size() >= 8) return o;
     o.ia.clear(); o.ib.clear(); o.ratio.clear(); o.maps.clear();
   }
-  core::match_ratio(d[0].data(), k0.data(), (int)k0.size(), d[1].data(), k1.data(), (int)k1.size(), D, n2, ratio, true, th, o.ia, o.ib, o.ratio);
+  core::match_ratio(d[0].data(), k0.data(), (int)k0.size(), d[1].data(), k1.data(), (int)k1.size(), D, n2, ratio, true, th, o.ia, o.ib, o.ratio, fast);
   return o;
 }
 }  // namespace dash

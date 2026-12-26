@@ -18,6 +18,7 @@ The photos are grayscale NumPy arrays of 8-bit integers, from any image library.
 |---|---|
 | `consistent=True` | keeps matches that agree with their neighbours (AdaLAM filter) instead of a ratio test |
 | `views=True` | handles strong changes of viewpoint, for 2 to 2.5 times the time |
+| `fast=True` | about 20% less time on a CPU (30 to 45% on older ones), up to 1% fewer matches |
 | `DashPairMatcher(16384)` | more keypoints than the usual 8192: more accurate, slower |
 | `match(..., angle=0)` | for photos that are both upright: faster |
 | `backend="gpu"` | runs on an NVIDIA or Apple GPU; needs PyTorch: `pip install "dashcv[gpu]"` |

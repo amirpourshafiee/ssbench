@@ -1,0 +1,222 @@
+{
+ "pairs": 12,
+ "side": 1600,
+ "results": {
+  "AVX-512, 1 thread, 8192 keypoints": {
+   "exact": {
+    "ms": 347.9,
+    "describe": 139.4,
+    "matches": 1395.2,
+    "match": 23.6
+   },
+   "fast": {
+    "ms": 286.8,
+    "describe": 89.8,
+    "matches": 1391.2,
+    "match": 11.6
+   }
+  },
+  "AVX-512, 1 thread, 16384 keypoints": {
+   "exact": {
+    "ms": 534.9,
+    "describe": 220.1,
+    "matches": 2097.2,
+    "match": 71.1
+   },
+   "fast": {
+    "ms": 419.7,
+    "describe": 148.2,
+    "matches": 2098.8,
+    "match": 30.1
+   }
+  },
+  "AVX-512, 1 thread, 16384, saddle points, growing": {
+   "exact": {
+    "ms": 813.7,
+    "describe": 258.1,
+    "matches": 4058.9
+   },
+   "fast": {
+    "ms": 659.7,
+    "describe": 164.4,
+    "matches": 4062.8
+   }
+  },
+  "AVX-512, 1 thread, 16384, viewpoint correction, saddle points, growing": {
+   "exact": {
+    "ms": 1736.7,
+    "describe": 227.0,
+    "matches": 4650.4
+   },
+   "fast": {
+    "ms": 1394.3,
+    "describe": 143.7,
+    "matches": 4659.5
+   }
+  },
+  "AVX-512, 2 threads, 8192 keypoints": {
+   "exact": {
+    "ms": 192.3,
+    "describe": 68.7,
+    "matches": 1395.2,
+    "match": 12.6
+   },
+   "fast": {
+    "ms": 163.8,
+    "describe": 46.8,
+    "matches": 1391.2,
+    "match": 6.4
+   }
+  },
+  "AVX-512, 2 threads, 16384 keypoints": {
+   "exact": {
+    "ms": 299.3,
+    "describe": 123.0,
+    "matches": 2097.2,
+    "match": 35.1
+   },
+   "fast": {
+    "ms": 226.8,
+    "describe": 75.3,
+    "matches": 2098.8,
+    "match": 15.2
+   }
+  },
+  "AVX-512, 2 threads, 16384, saddle points, growing": {
+   "exact": {
+    "ms": 434.8,
+    "describe": 123.7,
+    "matches": 4058.9
+   },
+   "fast": {
+    "ms": 373.4,
+    "describe": 87.8,
+    "matches": 4062.8
+   }
+  },
+  "AVX-512, 2 threads, 16384, viewpoint correction, saddle points, growing": {
+   "exact": {
+    "ms": 941.4,
+    "describe": 109.4,
+    "matches": 4650.4
+   },
+   "fast": {
+    "ms": 831.2,
+    "describe": 76.5,
+    "matches": 4659.5
+   }
+  },
+  "AVX-VNNI, 1 thread, 8192 keypoints": {
+   "exact": {
+    "ms": 339.9,
+    "describe": 127.2,
+    "matches": 1395.2,
+    "match": 40.0
+   },
+   "fast": {
+    "ms": 271.3,
+    "describe": 83.0,
+    "matches": 1391.2,
+    "match": 15.1
+   }
+  },
+  "AVX-VNNI, 1 thread, 16384 keypoints": {
+   "exact": {
+    "ms": 550.0,
+    "describe": 207.4,
+    "matches": 2097.2,
+    "match": 129.5
+   },
+   "fast": {
+    "ms": 405.7,
+    "describe": 139.3,
+    "matches": 2098.8,
+    "match": 43.6
+   }
+  },
+  "AVX-VNNI, 2 threads, 8192 keypoints": {
+   "exact": {
+    "ms": 207.6,
+    "describe": 70.7,
+    "matches": 1395.2,
+    "match": 23.5
+   },
+   "fast": {
+    "ms": 170.5,
+    "describe": 49.5,
+    "matches": 1391.2,
+    "match": 9.2
+   }
+  },
+  "AVX-VNNI, 2 threads, 16384 keypoints": {
+   "exact": {
+    "ms": 333.3,
+    "describe": 120.2,
+    "matches": 2097.2,
+    "match": 72.9
+   },
+   "fast": {
+    "ms": 252.1,
+    "describe": 81.5,
+    "matches": 2098.8,
+    "match": 25.4
+   }
+  },
+  "AVX2 only, 1 thread, 8192 keypoints": {
+   "exact": {
+    "ms": 430.3,
+    "describe": 135.8,
+    "matches": 1395.2,
+    "match": 108.1
+   },
+   "fast": {
+    "ms": 289.2,
+    "describe": 88.9,
+    "matches": 1391.2,
+    "match": 16.7
+   }
+  },
+  "AVX2 only, 1 thread, 16384 keypoints": {
+   "exact": {
+    "ms": 829.7,
+    "describe": 233.9,
+    "matches": 2097.2,
+    "match": 411.9
+   },
+   "fast": {
+    "ms": 460.5,
+    "describe": 156.0,
+    "matches": 2098.8,
+    "match": 57.8
+   }
+  },
+  "AVX2 only, 2 threads, 8192 keypoints": {
+   "exact": {
+    "ms": 341.4,
+    "describe": 108.6,
+    "matches": 1395.2,
+    "match": 58.9
+   },
+   "fast": {
+    "ms": 182.0,
+    "describe": 54.4,
+    "matches": 1391.2,
+    "match": 9.7
+   }
+  },
+  "AVX2 only, 2 threads, 16384 keypoints": {
+   "exact": {
+    "ms": 465.7,
+    "describe": 138.0,
+    "matches": 2097.2,
+    "match": 184.8
+   },
+   "fast": {
+    "ms": 270.0,
+    "describe": 87.5,
+    "matches": 2098.8,
+    "match": 27.4
+   }
+  }
+ }
+}

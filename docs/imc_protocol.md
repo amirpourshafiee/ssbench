@@ -61,3 +61,18 @@ Secondary: method 1 minus plain DASH; method 2 minus twice the keypoints; method
 
 **Added after scoring, 2026-12-25.** The baselines above lack viewpoint correction with twice the keypoints ("both"), which round sixteen meanwhile found to be DASH's best setting. It was scored on the same pairs, with the same code, estimators and
 match orders, to show what the two options add to it. It is a baseline and decided nothing.
+
+## Fourth look: `fast=True` (committed on 2026-12-25, before any of these scores existed)
+
+**What is tested.** `DashPairMatcher(fast=True)`, round nineteen of `experiments.md`: short-list matching and a 16-bit projection. The purpose is speed, so the question is whether accuracy is lost, not whether it is gained.
+Code and settings are those of the commit before this one. They were chosen on MegaDepth scenes outside the benchmarks, TUM indoor sequences and the challenge's validation photos.
+
+**Data.** PhotoTourism test (main set), PragueParks test, and all 1500 pairs each of MegaDepth-1500 and ScanNet-1500, each scored once.
+
+**Methods.** Plain DASH + AdaLAM, and twice the keypoints, both with `fast=True`, minus the stored results of the same methods without it: same pairs, match orders, photo sizes, pose estimators and thresholds as in rounds fourteen and
+fifteen. First the stored scores of 24 pairs per set have to come out the same with the present code.
+
+**What counts.** Plain DASH, AUC@5, 95% interval over pairs. `fast=True` is good enough to be the default if the interval's lower end is above -0.5 on PhotoTourism and above -1.0 on each other set (on MegaDepth under both estimators).
+Otherwise it stays an option. Twice the keypoints is secondary, as are intervals over whole scenes. Speed on ARM is a separate condition: there it must not be slower.
+
+**Outcome, added after scoring, 2026-12-25.** Not met: PhotoTourism -0.37 [-0.90, +0.16], and MegaDepth with MAGSAC++ -0.30 [-1.01, +0.41]. `fast=True` stays an option. All 240 stored scores that were run again came out the same.
