@@ -49,7 +49,7 @@ def run_chunk(a):
 
     torch.set_num_threads(1)
     cv2.setNumThreads(1)
-    option = lambda o: {k: v for k, v in o.items() if k in ("views", "saddles", "grow")}
+    option = lambda o: {k: v for k, v in o.items() if k in ("views", "saddles", "grow", "fast")}
     M, out = {c: DashPairMatcher(int(kpts * o.get("budget", 1)), threads=1, consistent=True, **option(o)) for c, o in configs.items()}, []
     for i, p in items:
         (i0, s0), (i1, s1) = (load_image(Path(root) / "images" / n, side) for n in (p.name0, p.name1))
