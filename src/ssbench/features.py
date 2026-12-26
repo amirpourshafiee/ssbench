@@ -146,7 +146,9 @@ class AkazeExtractor:
 
     def __init__(self, max_kpts: int = 2048):
         self.max_kpts = max_kpts
-        create = getattr(cv2, "AKAZE_create", None) or cv2.xfeatures2d.AKAZE_create  # OpenCV 5 moved it
+        create = getattr(cv2, "AKAZE_create", None) or getattr(getattr(cv2, "xfeatures2d", None), "AKAZE_create", None)
+        if create is None:
+            raise RuntimeError("AKAZE is not in this OpenCV. From version 5 it needs opencv-contrib-python or opencv-contrib-python-headless")
         self.akaze = create(threshold=5e-5)  # the default, 1e-3, leaves large budgets unfilled
 
     def extract(self, rgb: np.ndarray) -> Features:
@@ -163,6 +165,8 @@ class SurfExtractor:
     def __init__(self, max_kpts: int = 2048, extended: bool = False):
         self.name = "surf128" if extended else "surf"
         self.max_kpts, self.dim = max_kpts, 128 if extended else 64
+        if not hasattr(cv2, "xfeatures2d"):
+            raise RuntimeError("SURF is not in this OpenCV: it needs the contrib modules, built with OPENCV_ENABLE_NONFREE")
         self.surf = cv2.xfeatures2d.SURF_create(hessianThreshold=10, extended=extended)  # low (default 100), to fill large budgets
 
     def extract(self, rgb: np.ndarray) -> Features:
