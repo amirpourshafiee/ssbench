@@ -1,0 +1,47 @@
+{
+ "dash": {
+  "features": 0.177,
+  "match": 0.0,
+  "total": 0.177
+ },
+ "dash_twice": {
+  "features": 0.272,
+  "match": 0.0,
+  "total": 0.272
+ },
+ "dash_views": {
+  "features": 0.318,
+  "match": 0.0,
+  "total": 0.318
+ },
+ "dash_both": {
+  "features": 0.488,
+  "match": 0.0,
+  "total": 0.488
+ },
+ "dash_everything": {
+  "features": 0.654,
+  "match": 0.0,
+  "total": 0.654
+ },
+ "akaze_1600_8192|ratio0.9": {
+  "features": 0.49,
+  "match": 0.408,
+  "total": 0.903
+ },
+ "rootsift_1600_8192|ratio0.8": {
+  "features": 0.551,
+  "match": 0.103,
+  "total": 0.674
+ },
+ "orb_1600_8192|ratio0.9": {
+  "features": 0.074,
+  "match": 0.226,
+  "total": 0.299
+ },
+ "surf_1600_8192|ratio0.8": {
+  "features": 1.958,
+  "match": 0.065,
+  "total": 2.02
+ }
+}
